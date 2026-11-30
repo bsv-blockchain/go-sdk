@@ -25,8 +25,13 @@ func (s *SerialNumber) UnmarshalJSON(data []byte) error {
 }
 
 // MarshalJSON implements the json.Marshaler interface for Protocol.
-// It serializes the Protocol as a JSON array containing [SecurityLevel, Protocol].
-func (p *Protocol) MarshalJSON() ([]byte, error) {
+// It serializes the Protocol as the BRC-100 JSON array [SecurityLevel, Protocol].
+//
+// The receiver is a value so encoding/json still calls it when Protocol is not
+// addressable. A pointer receiver is skipped in that case, and json.Marshal then
+// emits the Go struct ({"SecurityLevel":2,"Protocol":"..."}). HTTPWalletJSON.GetPublicKey
+// and any other caller that marshals these argument structs by value hit that path.
+func (p Protocol) MarshalJSON() ([]byte, error) {
 	return json.Marshal([]interface{}{p.SecurityLevel, p.Protocol})
 }
 
@@ -59,7 +64,11 @@ func (p *Protocol) UnmarshalJSON(data []byte) error {
 // MarshalJSON implements the json.Marshaler interface for Counterparty.
 // It serializes special counterparty types as strings ("anyone", "self") and
 // specific counterparties as their DER-encoded hex public key.
-func (c *Counterparty) MarshalJSON() ([]byte, error) {
+//
+// The receiver is a value so encoding/json still calls it when Counterparty is
+// not addressable. A pointer receiver is skipped in that case, and json.Marshal
+// then emits the Go struct ({"Type":2,"Counterparty":null}) instead of "self".
+func (c Counterparty) MarshalJSON() ([]byte, error) {
 	switch c.Type {
 	case CounterpartyTypeAnyone:
 		return json.Marshal("anyone")
