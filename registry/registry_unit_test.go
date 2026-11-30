@@ -178,6 +178,9 @@ func TestBuildPushDropFieldsProtocol(t *testing.T) {
 	fields, err := buildPushDropFields(data, "operator123")
 	require.NoError(t, err)
 	assert.Len(t, fields, 6)
+	// ProtocolID is marshaled by value. The BRC-100 shape is [level, name],
+	// which is what gets written into the on-chain PushDrop field.
+	assert.Equal(t, []byte(`[1,"testprotocol"]`), fields[0])
 	assert.Equal(t, []byte("Test Protocol"), fields[1])
 	assert.Equal(t, []byte("operator123"), fields[5])
 }
