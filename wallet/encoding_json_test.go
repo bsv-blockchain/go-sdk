@@ -145,6 +145,101 @@ func TestCounterpartyUnmarshalInvalid(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// TestGetPublicKeyArgsMarshalJSONByValueRoundTrip guards the BRC-100 wire shape
+// of protocolID ([securityLevel, name]) and counterparty ("self", "anyone", or a
+// DER hex public key) when argument structs are passed to json.Marshal by value.
+// A pointer-receiver MarshalJSON is skipped for those non-addressable fields, so
+// the body cannot be unmarshaled by these same types.
+func TestGetPublicKeyArgsMarshalJSONByValueRoundTrip(t *testing.T) {
+	enc := wallet.EncryptionArgs{
+		ProtocolID: wallet.Protocol{
+			SecurityLevel: wallet.SecurityLevelEveryAppAndCounterparty,
+			Protocol:      "repro protocol",
+		},
+		KeyID:        "1",
+		Counterparty: wallet.Counterparty{Type: wallet.CounterpartyTypeSelf},
+	}
+	const want = `{"protocolID":[2,"repro protocol"],"keyID":"1","counterparty":"self"}`
+
+	args := wallet.GetPublicKeyArgs{EncryptionArgs: enc}
+	sent, err := json.Marshal(args)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(sent))
+
+	sentPtr, err := json.Marshal(&args)
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(sentPtr))
+
+	var back wallet.GetPublicKeyArgs
+	require.NoError(t, json.Unmarshal(sent, &back))
+	require.Equal(t, enc.ProtocolID, back.ProtocolID)
+	require.Equal(t, enc.KeyID, back.KeyID)
+	require.Equal(t, wallet.CounterpartyTypeSelf, back.Counterparty.Type)
+	require.Nil(t, back.Counterparty.Counterparty)
+
+	privKey, err := ec.NewPrivateKey()
+	require.NoError(t, err)
+	other := wallet.Counterparty{Type: wallet.CounterpartyTypeOther, Counterparty: privKey.PubKey()}
+	otherJSON, err := json.Marshal(other)
+	require.NoError(t, err)
+	require.JSONEq(t, `"`+privKey.PubKey().ToDERHex()+`"`, string(otherJSON))
+
+	var decodedOther wallet.Counterparty
+	require.NoError(t, json.Unmarshal(otherJSON, &decodedOther))
+	require.Equal(t, wallet.CounterpartyTypeOther, decodedOther.Type)
+	require.NotNil(t, decodedOther.Counterparty)
+	require.Equal(t, privKey.PubKey().ToDERHex(), decodedOther.Counterparty.ToDERHex())
+
+	anyoneJSON, err := json.Marshal(wallet.Counterparty{Type: wallet.CounterpartyTypeAnyone})
+	require.NoError(t, err)
+	require.JSONEq(t, `"anyone"`, string(anyoneJSON))
+
+	// Every argument struct that carries Protocol and Counterparty by value must
+	// emit the same BRC-100 fields, including callers other than GetPublicKey.
+	siblings := []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{
+			name:  "EncryptArgs",
+			value: wallet.EncryptArgs{EncryptionArgs: enc, Plaintext: []byte{1}},
+			want:  `{"protocolID":[2,"repro protocol"],"keyID":"1","counterparty":"self","plaintext":[1]}`,
+		},
+		{
+			name:  "DecryptArgs",
+			value: wallet.DecryptArgs{EncryptionArgs: enc, Ciphertext: []byte{1}},
+			want:  `{"protocolID":[2,"repro protocol"],"keyID":"1","counterparty":"self","ciphertext":[1]}`,
+		},
+		{
+			name:  "CreateSignatureArgs",
+			value: wallet.CreateSignatureArgs{EncryptionArgs: enc, Data: []byte{1, 2, 3}},
+			want:  `{"protocolID":[2,"repro protocol"],"keyID":"1","counterparty":"self","data":[1,2,3]}`,
+		},
+		{
+			name:  "CreateHMACArgs",
+			value: wallet.CreateHMACArgs{EncryptionArgs: enc, Data: []byte{1}},
+			want:  `{"protocolID":[2,"repro protocol"],"keyID":"1","counterparty":"self","data":[1]}`,
+		},
+		{
+			name: "RevealSpecificKeyLinkageArgs",
+			value: wallet.RevealSpecificKeyLinkageArgs{
+				Counterparty: enc.Counterparty,
+				ProtocolID:   enc.ProtocolID,
+				KeyID:        enc.KeyID,
+			},
+			want: `{"counterparty":"self","verifier":null,"protocolID":[2,"repro protocol"],"keyID":"1"}`,
+		},
+	}
+	for _, tt := range siblings {
+		t.Run(tt.name, func(t *testing.T) {
+			got, marshalErr := json.Marshal(tt.value)
+			require.NoError(t, marshalErr)
+			require.JSONEq(t, tt.want, string(got))
+		})
+	}
+}
+
 // ---- CreateSignatureResult JSON ----
 
 func TestCreateSignatureResultMarshalUnmarshalJSON(t *testing.T) {
