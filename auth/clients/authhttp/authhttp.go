@@ -574,9 +574,7 @@ type lostSessionRetry struct{}
 func (a *AuthFetch) retryAfterLostServerSession(
 	ctx context.Context,
 	cause error,
-	baseURL string,
-	identityKey string,
-	urlStr string,
+	baseURL, identityKey, urlStr string,
 	config *SimplifiedFetchRequestOptions,
 ) (*http.Response, error) {
 	if ctx.Value(lostSessionRetry{}) != nil {
