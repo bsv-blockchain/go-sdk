@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/bsv-blockchain/go-sdk/auth"
@@ -208,10 +209,38 @@ func (t *SimplifiedHTTPTransport) sendGeneralMessage(ctx context.Context, messag
 	return t.notifyHandlers(ctx, responseMsg)
 }
 
+// lostSessionBodyLimit caps how much of a non-auth error body is kept on
+// ErrServerLostSession. The body is diagnostic (often "session not found");
+// it is not a payload to forward.
+const lostSessionBodyLimit = 512
+
+// lostServerSessionError reads the status and a short body snippet from a
+// general-message response that did not carry x-bsv-auth-version.
+func lostServerSessionError(res *http.Response) error {
+	body, err := io.ReadAll(io.LimitReader(res.Body, lostSessionBodyLimit))
+	detail := strings.TrimSpace(string(body))
+	switch {
+	case err != nil && detail != "":
+		return fmt.Errorf("%w (status %d): %s: %w", ErrServerLostSession, res.StatusCode, detail, err)
+	case err != nil:
+		return fmt.Errorf("%w (status %d): %w", ErrServerLostSession, res.StatusCode, err)
+	case detail != "":
+		return fmt.Errorf("%w (status %d): %s", ErrServerLostSession, res.StatusCode, detail)
+	default:
+		return fmt.Errorf("%w (status %d)", ErrServerLostSession, res.StatusCode)
+	}
+}
+
 func (t *SimplifiedHTTPTransport) authMessageFromGeneralMessageResponse(requestID []byte, res *http.Response) (*auth.AuthMessage, error) {
 	version := res.Header.Get(brc104.HeaderVersion)
 	if version == "" {
-		return nil, errors.New("server failed to authenticate: missing version header in response")
+		// A general request is sent only after the handshake, on an existing
+		// session. A reply with no x-bsv-auth-version is not "this host does
+		// not speak BRC-31" (that is ErrHTTPServerFailedToAuthenticate, from
+		// the handshake). It is the reply a restarted auth server sends when
+		// it no longer has the yourNonce: no auth headers, and usually a
+		// session-not-found body.
+		return nil, lostServerSessionError(res)
 	}
 
 	responsePayload, err := authpayload.FromHTTPResponse(requestID, res)

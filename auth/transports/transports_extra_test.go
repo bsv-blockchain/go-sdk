@@ -342,7 +342,30 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 
 		err = transport.Send(context.Background(), msg)
 		require.Error(t, err)
+		require.ErrorIs(t, err, ErrServerLostSession)
 		assert.Contains(t, err.Error(), "missing version header")
+	})
+
+	t.Run("missing version header keeps a session-not-found body", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "Session not found for nonce abc", http.StatusUnauthorized)
+		}))
+		transport, cleanup := makeTransportWithServer(t, server)
+		defer cleanup()
+
+		msg := &auth.AuthMessage{
+			Version:     "0.1",
+			MessageType: auth.MessageTypeGeneral,
+			IdentityKey: pubKey,
+			Payload:     payload,
+		}
+
+		err = transport.Send(context.Background(), msg)
+		require.Error(t, err)
+		require.ErrorIs(t, err, ErrServerLostSession)
+		assert.Contains(t, err.Error(), "status 401")
+		assert.Contains(t, err.Error(), "Session not found for nonce abc")
+		require.NotErrorIs(t, err, ErrHTTPServerFailedToAuthenticate)
 	})
 
 	t.Run("fails when identity key header is missing", func(t *testing.T) {

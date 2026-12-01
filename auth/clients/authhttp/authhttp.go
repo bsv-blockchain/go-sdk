@@ -492,6 +492,19 @@ func (a *AuthFetch) Fetch(ctx context.Context, urlStr string, config *Simplified
 
 		err = peerToUse.Peer.ToPeer(ctx, requestData, idKeyObject, 30000) // 30 second timeout
 		if err != nil {
+			// A general-request reply with no auth version means the server
+			// used to have this session and has dropped it (process restart).
+			// Drop the cached peer and retry the handshake once. This is not
+			// the plain-HTTP fallback: that is only for a handshake the server
+			// rejects because it does not speak BRC-31.
+			if shouldRecoverLostSession(err, peerToUse) {
+				resp, retryErr := a.retryAfterLostServerSession(ctx, err, baseURL, identityKey, urlStr, config) //nolint:bodyclose // response is forwarded via responseChan to Fetch's caller, which closes it
+				responseChan <- struct {
+					resp *http.Response
+					err  error
+				}{resp, retryErr}
+				return
+			}
 			if strings.Contains(err.Error(), "Session not found for nonce") {
 				// Session expired, retry with a new session
 				a.peers.Delete(baseURL)
@@ -543,6 +556,85 @@ func (a *AuthFetch) Fetch(ctx context.Context, urlStr string, config *Simplified
 		return result.resp, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+}
+
+// lostSessionRetry is set on the single Fetch retry that follows a general
+// response whose server no longer has the session. A second such response
+// on that call is returned to the caller. The key is unexported so the
+// one-shot stays inside AuthFetch and SimplifiedFetchRequestOptions is
+// unchanged. One retry covers non-idempotent methods (POST) as well as GET;
+// it is not repeated.
+type lostSessionRetry struct{}
+
+// retryAfterLostServerSession drops the cached peer and retries urlStr once.
+// The caller has already decided cause is a lost authenticated session.
+// A second lost-session reply on that retry is returned as-is, so a POST is
+// not sent again. The caller forwards the response and closes the body.
+func (a *AuthFetch) retryAfterLostServerSession(
+	ctx context.Context,
+	cause error,
+	baseURL string,
+	identityKey string,
+	urlStr string,
+	config *SimplifiedFetchRequestOptions,
+) (*http.Response, error) {
+	if ctx.Value(lostSessionRetry{}) != nil {
+		return nil, cause
+	}
+
+	a.logger.Warn("auth server forgot the session; retrying once with a new handshake", "baseURL", baseURL)
+	a.forgetPeer(baseURL, identityKey)
+
+	return a.Fetch(context.WithValue(ctx, lostSessionRetry{}, true), urlStr, config)
+}
+
+// shouldRecoverLostSession reports whether cause is a general-request reply
+// from a peer whose handshake previously succeeded, rather than a host that
+// has never spoken BRC-31.
+func shouldRecoverLostSession(cause error, peer *AuthPeer) bool {
+	if cause == nil || !errors.Is(cause, transports.ErrServerLostSession) {
+		return false
+	}
+	// A joined handshake rejection stays on the plain-HTTP fallback path
+	// even if its body also describes a missing session.
+	if errors.Is(cause, transports.ErrHTTPServerFailedToAuthenticate) {
+		return false
+	}
+	if peer == nil {
+		return false
+	}
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	// handleFetchAndValidate sets this false after a server answers without
+	// BRC-31. That peer is not a lost session.
+	if peer.SupportsMutualAuth != nil && !*peer.SupportsMutualAuth {
+		return false
+	}
+	return true
+}
+
+// forgetPeer drops the cached peer for baseURL and every session stored for
+// identityKey, so the retry's handshake is not shadowed by the yourNonce the
+// restarted server forgot.
+func (a *AuthFetch) forgetPeer(baseURL, identityKey string) {
+	a.peers.Delete(baseURL)
+	if identityKey == "" {
+		return
+	}
+	// Cap the walk. A SessionManager that does not actually remove a session
+	// must not spin, and one identity does not hold an unbounded set.
+	forgotten := make(map[string]struct{}, 4)
+	for range 32 {
+		session, err := a.sessionManager.GetSession(identityKey)
+		if err != nil || session == nil {
+			return
+		}
+		if _, seen := forgotten[session.SessionNonce]; seen {
+			return
+		}
+		forgotten[session.SessionNonce] = struct{}{}
+		a.sessionManager.RemoveSession(session)
 	}
 }
 
