@@ -210,6 +210,55 @@ func TestFetchRehandshakesOnceWhenServerForgetsSession(t *testing.T) {
 	require.Equal(t, int32(4), srv.generals.Load())
 }
 
+func TestFetchRecoveryKeepsOtherSessionsForTheSameIdentity(t *testing.T) {
+	srv := newRestartableAuthServer(t)
+	af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())
+
+	resp, err := postListMessages(t, af, srv.url)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	loaded, ok := af.peers.Load(srv.url)
+	require.True(t, ok)
+	peer := loaded.(*AuthPeer)
+	peer.mu.Lock()
+	identityHex := peer.IdentityKey
+	peer.mu.Unlock()
+	identity, err := ec.PublicKeyFromString(identityHex)
+	require.NoError(t, err)
+
+	stale, err := af.sessionManager.GetSession(identityHex)
+	require.NoError(t, err)
+	require.NotNil(t, stale)
+	staleNonce := stale.SessionNonce
+
+	// Older than the live session, so recovery still selects and drops the
+	// one the request sends on. This one must remain.
+	const otherNonce = "other-session-for-the-same-server"
+	require.NoError(t, af.sessionManager.AddSession(&auth.PeerSession{
+		IsAuthenticated: true,
+		SessionNonce:    otherNonce,
+		PeerNonce:       "other-peer-nonce",
+		PeerIdentityKey: identity,
+		LastUpdate:      1,
+	}))
+
+	srv.restart()
+
+	resp, err = postListMessages(t, af, srv.url)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	_, err = af.sessionManager.GetSession(staleNonce)
+	require.Error(t, err)
+	kept, err := af.sessionManager.GetSession(otherNonce)
+	require.NoError(t, err)
+	require.Equal(t, otherNonce, kept.SessionNonce)
+	require.Equal(t, identityHex, kept.PeerIdentityKey.ToDERHex())
+}
+
 func TestFetchLostSessionRetriesOnlyOnce(t *testing.T) {
 	srv := newRestartableAuthServer(t)
 	af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())

@@ -641,9 +641,9 @@ func (a *AuthFetch) retryAfterLostServerSession(
 		gate.Unlock()
 		return a.Fetch(context.WithValue(ctx, lostSessionRetry{}, true), urlStr, config)
 	}
-	// Held across the replacement handshake. defer covers a panic in that
-	// Fetch, which would otherwise leave every later request for this base
-	// URL blocked on the write lock.
+	// Released when the leader returns, including when the replacement
+	// handshake fails. The follower path above unlocks before its own
+	// Fetch, because that Fetch takes the read lock.
 	defer gate.Unlock()
 	if peer != nil {
 		a.peers.CompareAndDelete(baseURL, peer)
