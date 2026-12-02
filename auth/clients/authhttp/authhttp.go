@@ -147,6 +147,12 @@ type AuthFetch struct {
 	logger                *slog.Logger
 	client                *http.Client
 	certsMu               sync.Mutex // Protects certificatesReceived only
+
+	// gateMu guards gates. Each base URL has an RWMutex so one lost-session
+	// recovery can rebuild the session while other requests for that URL wait,
+	// and normal requests still run alongside each other.
+	gateMu sync.Mutex
+	gates  map[string]*sync.RWMutex
 }
 
 // authCallback holds resolve/reject functions for a pending request.
@@ -490,8 +496,56 @@ func (a *AuthFetch) Fetch(ctx context.Context, urlStr string, config *Simplified
 			}
 		}
 
+		// An authenticated session here means this request is reusing a
+		// handshake that already succeeded. Recovery is only for that case.
+		// The first send on a new peer has none, so a 401 there is returned
+		// rather than turned into another handshake.
+		var staleSession *auth.PeerSession
+		if identityKey != "" {
+			if session, sessErr := a.sessionManager.GetSession(identityKey); sessErr == nil && session != nil && session.IsAuthenticated {
+				staleSession = session
+			}
+		}
+
+		// RLock covers the send. A recovery takes the write lock only after
+		// this unlock, so it does not delete the session while a send is in
+		// progress, and it does not handshake beside another handshake.
+		// The recovery's own retry Fetch sets skipSessionGate: it already
+		// holds the write lock, and taking the read lock again would deadlock.
+		gate := a.baseGate(baseURL)
+		skipGate := ctx.Value(skipSessionGate{}) != nil
+		if !skipGate {
+			gate.RLock()
+		}
 		err = peerToUse.Peer.ToPeer(ctx, requestData, idKeyObject, 30000) // 30 second timeout
+		if !skipGate {
+			gate.RUnlock()
+		}
 		if err != nil {
+			// A 401 or session-not-found reply with no auth version means the
+			// server used to have this session and has dropped it. Forget only
+			// the session this request sent on, and retry the handshake once.
+			// The error text also contains "Session not found for nonce", so
+			// this branch must own the error: falling through would take the
+			// older three-retry path and send the request again. A 502/504/429
+			// with no auth headers is not ErrServerLostSession. A handshake
+			// the server rejects because it does not speak BRC-31 is still the
+			// plain-HTTP fallback.
+			if errors.Is(err, transports.ErrServerLostSession) {
+				if ctx.Value(lostSessionRetry{}) == nil && shouldRecoverLostSession(err, peerToUse, staleSession != nil) {
+					resp, retryErr := a.retryAfterLostServerSession(ctx, err, baseURL, urlStr, identityKey, config, peerToUse) //nolint:bodyclose // response is forwarded via responseChan to Fetch's caller, which closes it
+					responseChan <- struct {
+						resp *http.Response
+						err  error
+					}{resp, retryErr}
+					return
+				}
+				responseChan <- struct {
+					resp *http.Response
+					err  error
+				}{nil, err}
+				return
+			}
 			if strings.Contains(err.Error(), "Session not found for nonce") {
 				// Session expired, retry with a new session
 				a.peers.Delete(baseURL)
@@ -543,6 +597,123 @@ func (a *AuthFetch) Fetch(ctx context.Context, urlStr string, config *Simplified
 		return result.resp, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	}
+}
+
+// lostSessionRetry is set on the single Fetch retry that follows a general
+// response whose server no longer has the session. A second such response
+// on that call is returned to the caller. The key is unexported so the
+// one-shot stays inside AuthFetch and SimplifiedFetchRequestOptions is
+// unchanged. One retry covers non-idempotent methods (POST) as well as GET;
+// it is not repeated.
+type lostSessionRetry struct{}
+
+// skipSessionGate is set on the recovery leader's retry Fetch. That Fetch
+// runs while the leader holds the base URL write lock.
+type skipSessionGate struct{}
+
+// retryAfterLostServerSession re-handshakes once for baseURL, then retries
+// urlStr. The caller has already decided cause is a lost authenticated
+// session. The write lock keeps every other request for this base URL out of
+// ToPeer until the replacement session exists, so nobody deletes that session
+// and nobody handshakes beside the leader. A second lost-session reply on a
+// retry is returned as-is, so a POST is not sent again. The caller forwards
+// the response and closes the body.
+func (a *AuthFetch) retryAfterLostServerSession(
+	ctx context.Context,
+	cause error,
+	baseURL, urlStr, identityKey string,
+	config *SimplifiedFetchRequestOptions,
+	peer *AuthPeer,
+) (*http.Response, error) {
+	if ctx.Value(lostSessionRetry{}) != nil {
+		return nil, cause
+	}
+
+	gate := a.baseGate(baseURL)
+	gate.Lock()
+	// A request that reached here first has already rebuilt the session.
+	// Send again on whatever peer is cached now; do not drop it.
+	if current, ok := a.peers.Load(baseURL); !ok || current != peer {
+		gate.Unlock()
+		return a.Fetch(context.WithValue(ctx, lostSessionRetry{}, true), urlStr, config)
+	}
+	if peer != nil {
+		a.peers.CompareAndDelete(baseURL, peer)
+	}
+	a.dropIdentitySessions(identityKey)
+	a.logger.Warn("auth server forgot the session; retrying once with a new handshake", "baseURL", baseURL)
+
+	retryCtx := context.WithValue(ctx, lostSessionRetry{}, true)
+	retryCtx = context.WithValue(retryCtx, skipSessionGate{}, true)
+	resp, err := a.Fetch(retryCtx, urlStr, config)
+	gate.Unlock()
+	return resp, err
+}
+
+// baseGate returns the RWMutex that serializes lost-session recovery for
+// baseURL without serializing ordinary concurrent requests.
+func (a *AuthFetch) baseGate(baseURL string) *sync.RWMutex {
+	a.gateMu.Lock()
+	defer a.gateMu.Unlock()
+	if a.gates == nil {
+		a.gates = make(map[string]*sync.RWMutex)
+	}
+	gate, ok := a.gates[baseURL]
+	if !ok {
+		gate = &sync.RWMutex{}
+		a.gates[baseURL] = gate
+	}
+	return gate
+}
+
+// shouldRecoverLostSession reports whether cause is a lost-session reply for
+// a session this request was already authenticated on. hadAuthenticatedSession
+// is false for the first request on a new peer, and for a peer that
+// handleFetchAndValidate has marked as not speaking BRC-31. A handshake
+// rejection (ErrHTTPServerFailedToAuthenticate) stays on the plain-HTTP path
+// even if its body also describes a missing session.
+func shouldRecoverLostSession(cause error, peer *AuthPeer, hadAuthenticatedSession bool) bool {
+	if !hadAuthenticatedSession || cause == nil || !errors.Is(cause, transports.ErrServerLostSession) {
+		return false
+	}
+	if errors.Is(cause, transports.ErrHTTPServerFailedToAuthenticate) {
+		return false
+	}
+	if peer == nil {
+		return false
+	}
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	// handleFetchAndValidate sets this false after a server answers without
+	// BRC-31. That peer is not a lost session.
+	if peer.SupportsMutualAuth != nil && !*peer.SupportsMutualAuth {
+		return false
+	}
+	return true
+}
+
+// dropIdentitySessions removes every session stored for identityKey. The
+// caller is the recovery leader and has already removed the peer, and has
+// not started the replacement handshake, so none of these sessions are one
+// another request just built.
+func (a *AuthFetch) dropIdentitySessions(identityKey string) {
+	if identityKey == "" {
+		return
+	}
+	// Cap the walk. A SessionManager that does not actually remove a session
+	// must not spin.
+	forgotten := make(map[string]struct{}, 4)
+	for range 32 {
+		session, err := a.sessionManager.GetSession(identityKey)
+		if err != nil || session == nil {
+			return
+		}
+		if _, seen := forgotten[session.SessionNonce]; seen {
+			return
+		}
+		forgotten[session.SessionNonce] = struct{}{}
+		a.sessionManager.RemoveSession(session)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/bsv-blockchain/go-sdk/auth"
@@ -208,10 +209,58 @@ func (t *SimplifiedHTTPTransport) sendGeneralMessage(ctx context.Context, messag
 	return t.notifyHandlers(ctx, responseMsg)
 }
 
+// lostSessionBodyLimit caps how much of a non-auth error body is kept on the
+// error. The body is diagnostic (often "session not found"); it is not a
+// payload to forward.
+const lostSessionBodyLimit = 512
+
+// generalResponseIndicatesLostSession reports whether a general-message reply
+// with no x-bsv-auth-version header is the server saying it no longer has the
+// session. Status 401 is that reply. So is a body that names a missing
+// session, which is how a restarted auth server answers the old yourNonce.
+// A 502, 503, 504, 429, or 413 from a proxy has no auth headers either, but
+// the request may already have been processed, so those stay ordinary errors.
+func generalResponseIndicatesLostSession(status int, body string) bool {
+	if status == http.StatusUnauthorized {
+		return true
+	}
+	folded := strings.ToLower(body)
+	return strings.Contains(folded, "session not found") || strings.Contains(folded, "session-not-found")
+}
+
+// lostServerSessionError reads the status and a short body snippet from a
+// general-message response that did not carry x-bsv-auth-version.
+// ErrServerLostSession is wrapped only when the reply indicates a lost session.
+func lostServerSessionError(res *http.Response) error {
+	body, readErr := io.ReadAll(io.LimitReader(res.Body, lostSessionBodyLimit))
+	detail := strings.TrimSpace(string(body))
+
+	var err error
+	if generalResponseIndicatesLostSession(res.StatusCode, detail) {
+		err = fmt.Errorf("%w (status %d)", ErrServerLostSession, res.StatusCode)
+	} else {
+		err = fmt.Errorf("server failed to authenticate: missing version header in response (status %d)", res.StatusCode)
+	}
+	if detail != "" {
+		err = fmt.Errorf("%w: %s", err, detail)
+	}
+	if readErr != nil {
+		err = fmt.Errorf("%w: %w", err, readErr)
+	}
+	return err
+}
+
 func (t *SimplifiedHTTPTransport) authMessageFromGeneralMessageResponse(requestID []byte, res *http.Response) (*auth.AuthMessage, error) {
 	version := res.Header.Get(brc104.HeaderVersion)
 	if version == "" {
-		return nil, errors.New("server failed to authenticate: missing version header in response")
+		// A general request is sent only after the handshake, on an existing
+		// session. A reply with no x-bsv-auth-version is not "this host does
+		// not speak BRC-31" (that is ErrHTTPServerFailedToAuthenticate, from
+		// the handshake). ErrServerLostSession is reserved for a 401 or a
+		// session-not-found body: the reply a restarted auth server sends for
+		// a yourNonce it has forgotten. Other header-less statuses stay
+		// ordinary errors so the caller does not send the request again.
+		return nil, lostServerSessionError(res)
 	}
 
 	responsePayload, err := authpayload.FromHTTPResponse(requestID, res)
