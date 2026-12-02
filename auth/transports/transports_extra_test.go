@@ -342,7 +342,30 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 
 		err = transport.Send(context.Background(), msg)
 		require.Error(t, err)
-		require.ErrorIs(t, err, ErrServerLostSession)
+		require.NotErrorIs(t, err, ErrServerLostSession)
+		assert.Contains(t, err.Error(), "missing version header")
+		assert.Contains(t, err.Error(), "status 200")
+	})
+
+	t.Run("gateway error without version header is not a lost session", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("bad gateway"))
+		}))
+		transport, cleanup := makeTransportWithServer(t, server)
+		defer cleanup()
+
+		msg := &auth.AuthMessage{
+			Version:     "0.1",
+			MessageType: auth.MessageTypeGeneral,
+			IdentityKey: pubKey,
+			Payload:     payload,
+		}
+
+		err = transport.Send(context.Background(), msg)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrServerLostSession)
+		assert.Contains(t, err.Error(), "status 502")
 		assert.Contains(t, err.Error(), "missing version header")
 	})
 

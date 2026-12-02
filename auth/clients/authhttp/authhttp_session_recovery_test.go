@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -41,6 +42,14 @@ type restartableAuthServer struct {
 	// rejectGeneral answers every authenticated request as session-not-found
 	// with no auth version header, including one that follows a fresh handshake.
 	rejectGeneral atomic.Bool
+	// plainStatus, when non-zero, answers general requests with that status and
+	// no auth headers. Used for proxy errors (502, 504) that must not be retried.
+	plainStatus atomic.Int32
+
+	// handshakeMu pairs one initialRequest with its initialResponse. The test
+	// transport delivers those on one channel; concurrent handshakes would
+	// otherwise cross the replies.
+	handshakeMu sync.Mutex
 
 	mu      sync.Mutex
 	nonces  []string
@@ -93,6 +102,8 @@ func (s *restartableAuthServer) restart() {
 
 func (s *restartableAuthServer) serveHandshake(w http.ResponseWriter, r *http.Request) {
 	s.handshakes.Add(1)
+	s.handshakeMu.Lock()
+	defer s.handshakeMu.Unlock()
 	buildAuthInitHandler(s.gen.Load().ct)(w, r)
 }
 
@@ -104,6 +115,11 @@ func (s *restartableAuthServer) serveGeneral(w http.ResponseWriter, r *http.Requ
 	s.methods = append(s.methods, r.Method)
 	s.mu.Unlock()
 
+	if status := s.plainStatus.Load(); status != 0 {
+		w.WriteHeader(int(status))
+		_, _ = io.WriteString(w, "upstream error")
+		return
+	}
 	// The production reply: the session is gone, so the response is not a
 	// BRC-104 message and carries no x-bsv-auth-version header.
 	if s.rejectGeneral.Load() {
@@ -261,4 +277,92 @@ func TestFetchNonAuthServerStillFallsBackWithoutRehandshake(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, int32(1), authHits.Load())
 	require.Equal(t, int32(2), plainHits.Load())
+}
+
+func TestFetchConcurrentRequestsRecoverAfterServerRestart(t *testing.T) {
+	srv := newRestartableAuthServer(t)
+	af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())
+
+	resp, err := postListMessages(t, af, srv.url)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	const (
+		rounds      = 5
+		concurrency = 8
+	)
+	for round := range rounds {
+		srv.restart()
+		var wg sync.WaitGroup
+		errs := make([]error, concurrency)
+		statuses := make([]int, concurrency)
+		start := time.Now()
+		for i := range concurrency {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				// Each call gets its own options. Fetch writes RetryCounter on
+				// the struct, so a shared pointer races under -race.
+				list := &SimplifiedFetchRequestOptions{
+					Method: http.MethodPost,
+					Headers: map[string]string{
+						"content-type": "application/json",
+					},
+					Body: []byte(`{"op":"listMessages"}`),
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+				defer cancel()
+				got, fetchErr := af.Fetch(ctx, srv.url+"/listMessages", list)
+				if fetchErr != nil {
+					errs[i] = fetchErr
+					return
+				}
+				statuses[i] = got.StatusCode
+				_ = got.Body.Close()
+			}(i)
+		}
+		wg.Wait()
+		for i := range concurrency {
+			require.NoError(t, errs[i], "round %d request %d", round, i)
+			require.Equal(t, http.StatusOK, statuses[i], "round %d request %d", round, i)
+		}
+		require.Less(t, time.Since(start), 8*time.Second, "round %d blocked on a lost session", round)
+	}
+}
+
+func TestFetchGatewayErrorAfterHandshakeIsNotRetried(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int32
+	}{
+		{name: "bad gateway", status: http.StatusBadGateway},
+		{name: "gateway timeout", status: http.StatusGatewayTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newRestartableAuthServer(t)
+			af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())
+
+			resp, err := postListMessages(t, af, srv.url)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			require.NoError(t, resp.Body.Close())
+
+			srv.plainStatus.Store(tt.status)
+			handshakes := srv.handshakes.Load()
+			generals := srv.generals.Load()
+
+			resp, err = postListMessages(t, af, srv.url)
+			if resp != nil {
+				require.NoError(t, resp.Body.Close())
+			}
+			require.Error(t, err)
+			require.NotErrorIs(t, err, transports.ErrServerLostSession)
+			require.ErrorContains(t, err, "missing version header")
+			require.ErrorContains(t, err, "status "+strconv.Itoa(int(tt.status)))
+			require.Equal(t, handshakes, srv.handshakes.Load(), "a proxy error must not handshake again")
+			require.Equal(t, generals+1, srv.generals.Load(), "the POST must not be sent again")
+		})
+	}
 }
