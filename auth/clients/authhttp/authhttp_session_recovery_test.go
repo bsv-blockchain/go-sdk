@@ -288,6 +288,22 @@ func TestFetchLostSessionRetriesOnlyOnce(t *testing.T) {
 	methods := srv.methodSnapshot()
 	require.Equal(t, http.MethodPost, methods[len(methods)-1])
 	require.Equal(t, http.MethodPost, methods[len(methods)-2])
+
+	// The failed recovery must release the write lock. A leaked lock blocks
+	// this request until the deadline instead of letting it through.
+	srv.rejectGeneral.Store(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	resp, err = af.Fetch(ctx, srv.url+"/listMessages", &SimplifiedFetchRequestOptions{
+		Method: http.MethodPost,
+		Headers: map[string]string{
+			"content-type": "application/json",
+		},
+		Body: []byte(`{"op":"listMessages"}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
 }
 
 func TestFetchNonAuthServerStillFallsBackWithoutRehandshake(t *testing.T) {
