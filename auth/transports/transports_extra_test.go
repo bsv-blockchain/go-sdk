@@ -303,6 +303,99 @@ func TestSimplifiedHTTPTransportSendEmptyNonInitialReply(t *testing.T) {
 	}
 }
 
+// sendGeneralMessage posts one general AuthMessage at a server that responds
+// with respond, and returns the transport error.
+func sendGeneralMessage(t *testing.T, pubKey *ec.PublicKey, payload []byte, respond func(http.ResponseWriter, *http.Request), onData func(*auth.AuthMessage)) error {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(respond))
+	t.Cleanup(server.Close)
+	transport, err := NewSimplifiedHTTPTransport(&SimplifiedHTTPTransportOptions{BaseURL: server.URL})
+	require.NoError(t, err)
+	require.NoError(t, transport.OnData(func(_ context.Context, msg *auth.AuthMessage) error {
+		if onData != nil {
+			onData(msg)
+		}
+		return nil
+	}))
+	return transport.Send(context.Background(), &auth.AuthMessage{
+		Version:     "0.1",
+		MessageType: auth.MessageTypeGeneral,
+		IdentityKey: pubKey,
+		Payload:     payload,
+	})
+}
+
+func writeStatus(w http.ResponseWriter, status int, body string) {
+	if body != "" {
+		http.Error(w, body, status)
+		return
+	}
+	w.WriteHeader(status)
+}
+
+func requireGeneralSendError(t *testing.T, err error, lostSession, notHandshake bool, parts []string) {
+	t.Helper()
+	require.Error(t, err)
+	for _, part := range parts {
+		assert.Contains(t, err.Error(), part)
+	}
+	if lostSession {
+		require.ErrorIs(t, err, ErrServerLostSession)
+	} else {
+		require.NotErrorIs(t, err, ErrServerLostSession)
+	}
+	if notHandshake {
+		require.NotErrorIs(t, err, ErrHTTPServerFailedToAuthenticate)
+	}
+}
+
+// TestGeneralResponseWithoutVersionHeader covers replies that omit
+// x-bsv-auth-version. Only 401 and a session-not-found body are a lost session.
+func TestGeneralResponseWithoutVersionHeader(t *testing.T) {
+	pubKey, err := ec.PublicKeyFromString("02bbc996771abe50be940a9cfd91d6f28a70d139f340bedc8cdd4f236e5e9c9889")
+	require.NoError(t, err)
+	requestID := make([]byte, 32)
+	copy(requestID, "test-request-id-123456789012345")
+	payload := encodeGeneralPayload(requestID, "POST", "/test", "", map[string]string{"Content-Type": "application/json"}, []byte(`{}`))
+
+	tests := []struct {
+		name         string
+		status       int
+		body         string
+		lostSession  bool
+		notHandshake bool
+		contains     []string
+	}{
+		{
+			name:     "empty 200 is not a lost session",
+			status:   http.StatusOK,
+			contains: []string{"missing version header", "status 200"},
+		},
+		{
+			name:     "502 is not a lost session",
+			status:   http.StatusBadGateway,
+			body:     "bad gateway",
+			contains: []string{"missing version header", "status 502"},
+		},
+		{
+			name:         "401 session-not-found is a lost session",
+			status:       http.StatusUnauthorized,
+			body:         "Session not found for nonce abc",
+			lostSession:  true,
+			notHandshake: true,
+			contains:     []string{"status 401", "Session not found for nonce abc"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sendErr := sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, _ *http.Request) {
+				writeStatus(w, tt.status, tt.body)
+			}, nil)
+			requireGeneralSendError(t, sendErr, tt.lostSession, tt.notHandshake, tt.contains)
+		})
+	}
+}
+
 // TestAuthMessageFromGeneralMessageResponse covers the private method via Send with general message type.
 func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 	pubKeyHex := "02bbc996771abe50be940a9cfd91d6f28a70d139f340bedc8cdd4f236e5e9c9889"
@@ -313,84 +406,8 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 	copy(requestID, "test-request-id-123456789012345")
 	payload := encodeGeneralPayload(requestID, "POST", "/test", "", map[string]string{"Content-Type": "application/json"}, []byte(`{}`))
 
-	sendGeneral := func(t *testing.T, respond func(http.ResponseWriter, *http.Request), onData func(*auth.AuthMessage)) error {
-		t.Helper()
-		server := httptest.NewServer(http.HandlerFunc(respond))
-		transport, transportErr := NewSimplifiedHTTPTransport(&SimplifiedHTTPTransportOptions{
-			BaseURL: server.URL,
-		})
-		require.NoError(t, transportErr)
-		t.Cleanup(server.Close)
-		require.NoError(t, transport.OnData(func(_ context.Context, msg *auth.AuthMessage) error {
-			if onData != nil {
-				onData(msg)
-			}
-			return nil
-		}))
-		return transport.Send(context.Background(), &auth.AuthMessage{
-			Version:     "0.1",
-			MessageType: auth.MessageTypeGeneral,
-			IdentityKey: pubKey,
-			Payload:     payload,
-		})
-	}
-
-	t.Run("missing version header", func(t *testing.T) {
-		tests := []struct {
-			name         string
-			status       int
-			body         string
-			lostSession  bool
-			contains     []string
-			notHandshake bool
-		}{
-			{
-				name:     "empty 200 is not a lost session",
-				status:   http.StatusOK,
-				contains: []string{"missing version header", "status 200"},
-			},
-			{
-				name:     "502 is not a lost session",
-				status:   http.StatusBadGateway,
-				body:     "bad gateway",
-				contains: []string{"missing version header", "status 502"},
-			},
-			{
-				name:         "401 session-not-found is a lost session",
-				status:       http.StatusUnauthorized,
-				body:         "Session not found for nonce abc",
-				lostSession:  true,
-				notHandshake: true,
-				contains:     []string{"status 401", "Session not found for nonce abc"},
-			},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				err = sendGeneral(t, func(w http.ResponseWriter, _ *http.Request) {
-					if tt.body != "" {
-						http.Error(w, tt.body, tt.status)
-						return
-					}
-					w.WriteHeader(tt.status)
-				}, nil)
-				require.Error(t, err)
-				for _, part := range tt.contains {
-					assert.Contains(t, err.Error(), part)
-				}
-				if tt.lostSession {
-					require.ErrorIs(t, err, ErrServerLostSession)
-				} else {
-					require.NotErrorIs(t, err, ErrServerLostSession)
-				}
-				if tt.notHandshake {
-					require.NotErrorIs(t, err, ErrHTTPServerFailedToAuthenticate)
-				}
-			})
-		}
-	})
-
 	t.Run("fails when identity key header is missing", func(t *testing.T) {
-		err = sendGeneral(t, func(w http.ResponseWriter, _ *http.Request) {
+		err = sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(brc104.HeaderVersion, "0.1")
 			w.WriteHeader(http.StatusOK)
 		}, nil)
@@ -399,7 +416,7 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 	})
 
 	t.Run("fails when identity key header is invalid hex", func(t *testing.T) {
-		err = sendGeneral(t, func(w http.ResponseWriter, _ *http.Request) {
+		err = sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(brc104.HeaderVersion, "0.1")
 			w.Header().Set(brc104.HeaderIdentityKey, "not-a-valid-pubkey")
 			w.WriteHeader(http.StatusOK)
@@ -409,7 +426,7 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 	})
 
 	t.Run("fails when signature header is not valid hex", func(t *testing.T) {
-		err = sendGeneral(t, func(w http.ResponseWriter, _ *http.Request) {
+		err = sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(brc104.HeaderVersion, "0.1")
 			w.Header().Set(brc104.HeaderIdentityKey, pubKeyHex)
 			w.Header().Set(brc104.HeaderSignature, "not-hex!!!")
@@ -420,7 +437,7 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 	})
 
 	t.Run("fails when message type in response is unexpected non-general type", func(t *testing.T) {
-		err = sendGeneral(t, func(w http.ResponseWriter, _ *http.Request) {
+		err = sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(brc104.HeaderVersion, "0.1")
 			w.Header().Set(brc104.HeaderIdentityKey, pubKeyHex)
 			w.Header().Set(brc104.HeaderSignature, hex.EncodeToString([]byte{}))
@@ -433,7 +450,7 @@ func TestAuthMessageFromGeneralMessageResponse(t *testing.T) {
 
 	t.Run("succeeds with valid general message response headers", func(t *testing.T) {
 		received := false
-		err = sendGeneral(t, func(w http.ResponseWriter, r *http.Request) {
+		err = sendGeneralMessage(t, pubKey, payload, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(brc104.HeaderVersion, "0.1")
 			w.Header().Set(brc104.HeaderIdentityKey, pubKeyHex)
 			w.Header().Set(brc104.HeaderSignature, hex.EncodeToString([]byte{}))
