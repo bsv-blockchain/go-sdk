@@ -533,7 +533,7 @@ func (a *AuthFetch) Fetch(ctx context.Context, urlStr string, config *Simplified
 			// plain-HTTP fallback.
 			if errors.Is(err, transports.ErrServerLostSession) {
 				if ctx.Value(lostSessionRetry{}) == nil && shouldRecoverLostSession(err, peerToUse, staleSession != nil) {
-					resp, retryErr := a.retryAfterLostServerSession(ctx, err, baseURL, urlStr, identityKey, config, peerToUse) //nolint:bodyclose // response is forwarded via responseChan to Fetch's caller, which closes it
+					resp, retryErr := a.retryAfterLostServerSession(ctx, err, baseURL, urlStr, config, peerToUse, staleSession) //nolint:bodyclose // response is forwarded via responseChan to Fetch's caller, which closes it
 					responseChan <- struct {
 						resp *http.Response
 						err  error
@@ -622,9 +622,10 @@ type skipSessionGate struct{}
 func (a *AuthFetch) retryAfterLostServerSession(
 	ctx context.Context,
 	cause error,
-	baseURL, urlStr, identityKey string,
+	baseURL, urlStr string,
 	config *SimplifiedFetchRequestOptions,
 	peer *AuthPeer,
+	stale *auth.PeerSession,
 ) (*http.Response, error) {
 	if ctx.Value(lostSessionRetry{}) != nil {
 		return nil, cause
@@ -633,22 +634,28 @@ func (a *AuthFetch) retryAfterLostServerSession(
 	gate := a.baseGate(baseURL)
 	gate.Lock()
 	// A request that reached here first has already rebuilt the session.
-	// Send again on whatever peer is cached now; do not drop it.
+	// Send again on whatever peer is cached now; do not drop it. Unlock
+	// before that Fetch: it takes the read lock, and this write lock is not
+	// re-entrant.
 	if current, ok := a.peers.Load(baseURL); !ok || current != peer {
 		gate.Unlock()
 		return a.Fetch(context.WithValue(ctx, lostSessionRetry{}, true), urlStr, config)
 	}
+	// Held across the replacement handshake. defer covers a panic in that
+	// Fetch, which would otherwise leave every later request for this base
+	// URL blocked on the write lock.
+	defer gate.Unlock()
 	if peer != nil {
 		a.peers.CompareAndDelete(baseURL, peer)
 	}
-	a.dropIdentitySessions(identityKey)
+	if stale != nil {
+		a.sessionManager.RemoveSession(stale)
+	}
 	a.logger.Warn("auth server forgot the session; retrying once with a new handshake", "baseURL", baseURL)
 
 	retryCtx := context.WithValue(ctx, lostSessionRetry{}, true)
 	retryCtx = context.WithValue(retryCtx, skipSessionGate{}, true)
-	resp, err := a.Fetch(retryCtx, urlStr, config)
-	gate.Unlock()
-	return resp, err
+	return a.Fetch(retryCtx, urlStr, config)
 }
 
 // baseGate returns the RWMutex that serializes lost-session recovery for
@@ -691,30 +698,6 @@ func shouldRecoverLostSession(cause error, peer *AuthPeer, hadAuthenticatedSessi
 		return false
 	}
 	return true
-}
-
-// dropIdentitySessions removes every session stored for identityKey. The
-// caller is the recovery leader and has already removed the peer, and has
-// not started the replacement handshake, so none of these sessions are one
-// another request just built.
-func (a *AuthFetch) dropIdentitySessions(identityKey string) {
-	if identityKey == "" {
-		return
-	}
-	// Cap the walk. A SessionManager that does not actually remove a session
-	// must not spin.
-	forgotten := make(map[string]struct{}, 4)
-	for range 32 {
-		session, err := a.sessionManager.GetSession(identityKey)
-		if err != nil || session == nil {
-			return
-		}
-		if _, seen := forgotten[session.SessionNonce]; seen {
-			return
-		}
-		forgotten[session.SessionNonce] = struct{}{}
-		a.sessionManager.RemoveSession(session)
-	}
 }
 
 // SendCertificateRequest requests Certificates from a Peer
