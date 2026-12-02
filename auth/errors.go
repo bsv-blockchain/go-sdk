@@ -42,6 +42,11 @@ var (
 	// the TS reference Peer's claimMessageNonce/claimInitialRequestNonce
 	// replay rejection (see Peer.ts and SessionManager.ts).
 	ErrReplayedNonce = errors.New("replayed-nonce")
+
+	// ErrSessionPeerMismatch is returned when a message names a session (by
+	// its YourNonce) that belongs to a different identity than the one that
+	// signed the message.
+	ErrSessionPeerMismatch = errors.New("session-peer-mismatch")
 )
 
 // NewAuthError creates a new authentication error with a message

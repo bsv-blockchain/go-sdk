@@ -464,6 +464,32 @@ func classifyVerifySignatureFailure(context string, result *wallet.VerifySignatu
 	return nil
 }
 
+// checkSessionPeer rejects a message whose sender is not the peer of the
+// session its YourNonce names. Handlers look the session up by YourNonce but
+// verify the signature against the sender's own key, so without this check
+// anyone who learns a session nonce could sign with their own key and have the
+// message accepted on another identity's session.
+//
+// allowUnboundPeer lets a session that has no peer identity yet through. That
+// happens only on the initiator side of a handshake started without an
+// identity key: the responder may send its certificate response before its
+// initial response, which is what records the peer's identity on the session.
+func checkSessionPeer(session *PeerSession, senderPublicKey *ec.PublicKey, allowUnboundPeer bool, context string) error {
+	if senderPublicKey == nil {
+		return fmt.Errorf("%s - identity key is required - %w", context, ErrInvalidMessage)
+	}
+	if session.PeerIdentityKey == nil {
+		if allowUnboundPeer {
+			return nil
+		}
+		return fmt.Errorf("%s - %w: session has no peer identity", context, ErrSessionPeerMismatch)
+	}
+	if !session.PeerIdentityKey.IsEqual(senderPublicKey) {
+		return fmt.Errorf("%s - %w", context, ErrSessionPeerMismatch)
+	}
+	return nil
+}
+
 // claimMessageNonce atomically marks messageNonce as consumed for the
 // session identified by sessionNonce, mirroring the TS reference's
 // Peer#claimIncomingMessageNonce (backed by SessionManager.claimMessageNonce)
@@ -849,6 +875,9 @@ func (p *Peer) handleCertificateRequest(ctx context.Context, message *AuthMessag
 	if err != nil || session == nil {
 		return ErrSessionNotFound
 	}
+	if peerErr := checkSessionPeer(session, senderPublicKey, true, "certificate request"); peerErr != nil {
+		return peerErr
+	}
 
 	// Update session timestamp
 	session.TouchLastUpdate()
@@ -917,6 +946,9 @@ func (p *Peer) handleCertificateResponse(ctx context.Context, message *AuthMessa
 	session, err := p.sessionManager.GetSession(message.YourNonce)
 	if err != nil || session == nil {
 		return ErrSessionNotFound
+	}
+	if peerErr := checkSessionPeer(session, senderPublicKey, true, "certificate response"); peerErr != nil {
+		return peerErr
 	}
 
 	// Update session timestamp
@@ -1037,6 +1069,10 @@ func (p *Peer) handleGeneralMessage(ctx context.Context, message *AuthMessage, s
 	// Block general messages until session is authenticated
 	if !session.IsAuthenticated {
 		return ErrNotAuthenticated
+	}
+
+	if peerErr := checkSessionPeer(session, senderPublicKey, false, "general message"); peerErr != nil {
+		return peerErr
 	}
 
 	// Try to parse the signature
