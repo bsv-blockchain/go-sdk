@@ -210,6 +210,55 @@ func TestFetchRehandshakesOnceWhenServerForgetsSession(t *testing.T) {
 	require.Equal(t, int32(4), srv.generals.Load())
 }
 
+func TestFetchRecoveryKeepsOtherSessionsForTheSameIdentity(t *testing.T) {
+	srv := newRestartableAuthServer(t)
+	af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())
+
+	resp, err := postListMessages(t, af, srv.url)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	loaded, ok := af.peers.Load(srv.url)
+	require.True(t, ok)
+	peer := loaded.(*AuthPeer)
+	peer.mu.Lock()
+	identityHex := peer.IdentityKey
+	peer.mu.Unlock()
+	identity, err := ec.PublicKeyFromString(identityHex)
+	require.NoError(t, err)
+
+	stale, err := af.sessionManager.GetSession(identityHex)
+	require.NoError(t, err)
+	require.NotNil(t, stale)
+	staleNonce := stale.SessionNonce
+
+	// Older than the live session, so recovery still selects and drops the
+	// one the request sends on. This one must remain.
+	const otherNonce = "other-session-for-the-same-server"
+	require.NoError(t, af.sessionManager.AddSession(&auth.PeerSession{
+		IsAuthenticated: true,
+		SessionNonce:    otherNonce,
+		PeerNonce:       "other-peer-nonce",
+		PeerIdentityKey: identity,
+		LastUpdate:      1,
+	}))
+
+	srv.restart()
+
+	resp, err = postListMessages(t, af, srv.url)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
+
+	_, err = af.sessionManager.GetSession(staleNonce)
+	require.Error(t, err)
+	kept, err := af.sessionManager.GetSession(otherNonce)
+	require.NoError(t, err)
+	require.Equal(t, otherNonce, kept.SessionNonce)
+	require.Equal(t, identityHex, kept.PeerIdentityKey.ToDERHex())
+}
+
 func TestFetchLostSessionRetriesOnlyOnce(t *testing.T) {
 	srv := newRestartableAuthServer(t)
 	af := New(wallet.NewTestWalletForRandomKey(t), WithoutLogging())
@@ -239,6 +288,22 @@ func TestFetchLostSessionRetriesOnlyOnce(t *testing.T) {
 	methods := srv.methodSnapshot()
 	require.Equal(t, http.MethodPost, methods[len(methods)-1])
 	require.Equal(t, http.MethodPost, methods[len(methods)-2])
+
+	// The failed recovery must release the write lock. A leaked lock blocks
+	// this request until the deadline instead of letting it through.
+	srv.rejectGeneral.Store(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	resp, err = af.Fetch(ctx, srv.url+"/listMessages", &SimplifiedFetchRequestOptions{
+		Method: http.MethodPost,
+		Headers: map[string]string{
+			"content-type": "application/json",
+		},
+		Body: []byte(`{"op":"listMessages"}`),
+	})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NoError(t, resp.Body.Close())
 }
 
 func TestFetchNonAuthServerStillFallsBackWithoutRehandshake(t *testing.T) {
