@@ -466,8 +466,12 @@ func (mp *MerklePath) Verify(ctx context.Context, txid *chainhash.Hash, ct chain
 // Both paths must share a block height and merkle root. The merge refuses a
 // level/offset held by both paths with different contents, and refuses to drop
 // a parent that both children can recompute unless that parent is their
-// MerkleTreeParent. Every level-0 hash of either input that already proved the
-// root must still do so when climbed from the offset ComputeRoot would use.
+// MerkleTreeParent. A node that no proving climb of its own path reads was
+// never checked against the root, so it gives way instead: other's node
+// replaces such a node of m when other's own climb reads it, and such a parent
+// is dropped when climbs read both its children. Every level-0 hash of either
+// input that already proved the root must still do so when climbed from the
+// offset ComputeRoot would use.
 // m.Path is replaced only when those checks pass. other is not modified. On
 // error, m is left unchanged.
 func (m *MerklePath) Combine(other *MerklePath) error {
@@ -512,6 +516,7 @@ func (m *MerklePath) combineVerified(other *MerklePath) (bool, error) {
 	}
 	left := indexPathLevels(m.Path)
 	right := indexPathLevels(other.Path)
+	live := &combineLiveness{left: left, right: right, expected: expected}
 	levels := make([]map[uint64]*PathElement, height)
 	for h := 0; h < height; h++ {
 		levels[h] = make(map[uint64]*PathElement)
@@ -532,6 +537,13 @@ func (m *MerklePath) combineVerified(other *MerklePath) (bool, error) {
 				continue
 			}
 			if !pathElementsCompatible(existing, el, lmap, rmap) {
+				// No proving climb of m reads its node, so nothing checked it
+				// against the root. A node that other's own climb reads replaces
+				// it, so junk stored first cannot block an honest proof later.
+				if live.inRight(h, off) && !live.inLeft(h, off) {
+					levels[h][off] = el
+					continue
+				}
 				return false, fmt.Errorf("cannot combine MerklePaths with conflicting nodes at level %d offset %d", h, off)
 			}
 			levels[h][off] = preferPathElement(existing, el)
@@ -550,13 +562,21 @@ func (m *MerklePath) combineVerified(other *MerklePath) (bool, error) {
 				continue
 			}
 			match, known := nodeMatchesParent(el, parent, levels[h])
-			if !known {
+			if known && match {
+				delete(levels[h], off)
 				continue
 			}
-			if !match {
+			// el contradicts its children, or is a duplicate marker whose
+			// sibling is computed rather than stored. A parent no proving
+			// climb reads was never checked against the root: drop it, as a
+			// parent of two children always was, when climbs read both.
+			if !live.inEither(h, off) && live.inEither(h-1, off*2) && live.inEither(h-1, off*2+1) {
+				delete(levels[h], off)
+				continue
+			}
+			if known {
 				return false, fmt.Errorf("cannot combine MerklePaths: node at level %d offset %d does not match its children", h, off)
 			}
-			delete(levels[h], off)
 		}
 	}
 
@@ -628,6 +648,58 @@ type combineClimber struct {
 	eff         int
 	cache       map[combineNodeKey]combineMemo
 	above       map[aboveKey]combineMemo
+	touched     map[combineNodeKey]struct{} // when set, records every stored node a climb reads
+}
+
+// combineLiveness records which stored nodes each merge input's proving climbs
+// read. It is built on the first conflict, so merges without one cost nothing.
+type combineLiveness struct {
+	left, right         []map[uint64]*PathElement
+	expected            *chainhash.Hash
+	leftLive, rightLive map[combineNodeKey]struct{}
+}
+
+func (l *combineLiveness) load() {
+	if l.leftLive == nil {
+		l.leftLive = liveKeys(l.left, l.expected)
+		l.rightLive = liveKeys(l.right, l.expected)
+	}
+}
+
+// inLeft reports whether a proving climb of the receiver reads its node at (height, offset).
+func (l *combineLiveness) inLeft(height int, offset uint64) bool {
+	l.load()
+	_, ok := l.leftLive[combineNodeKey{height, offset}]
+	return ok
+}
+
+// inRight reports whether a proving climb of the incoming path reads its node at (height, offset).
+func (l *combineLiveness) inRight(height int, offset uint64) bool {
+	l.load()
+	_, ok := l.rightLive[combineNodeKey{height, offset}]
+	return ok
+}
+
+func (l *combineLiveness) inEither(height int, offset uint64) bool {
+	return l.inLeft(height, offset) || l.inRight(height, offset)
+}
+
+// liveKeys lists the stored nodes that some proving leaf's climb reads.
+func liveKeys(levels []map[uint64]*PathElement, expected *chainhash.Hash) map[combineNodeKey]struct{} {
+	out := make(map[combineNodeKey]struct{})
+	if len(levels) == 0 || len(levels[0]) == 0 {
+		return out
+	}
+	if loneOffsetZeroRoot(levels, expected) {
+		out[combineNodeKey{0, 0}] = struct{}{}
+		return out
+	}
+	c := newCombineClimber(levels)
+	c.touched = out
+	for _, off := range provingLeafOffsets(levels, expected) {
+		c.rootFrom(off)
+	}
+	return out
 }
 
 // aboveKey memoizes the tree root computed from a specific node hash.
@@ -670,6 +742,9 @@ func (c *combineClimber) node(height int, offset uint64) combineMemo {
 	var memo combineMemo
 	if height < len(c.levels) {
 		if el, ok := c.levels[height][offset]; ok && el != nil {
+			if c.touched != nil {
+				c.touched[key] = struct{}{}
+			}
 			if pathElementIsDuplicate(el) {
 				memo = combineMemo{found: true, dup: true}
 			} else if el.Hash != nil {

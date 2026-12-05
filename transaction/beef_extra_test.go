@@ -738,3 +738,112 @@ func TestTrimUnreferencedBumps(t *testing.T) {
 	_, stillThere := b.Transactions[*known]
 	assert.False(t, stillThere)
 }
+
+// TestMergeBeefUnreadNodeDoesNotBlockHonestProof stores a proof carrying a
+// junk interior node that none of its own proving leaves reads. A later honest
+// proof that supplies the real node at that position must still merge.
+func TestMergeBeefUnreadNodeDoesNotBlockHonestProof(t *testing.T) {
+	t.Parallel()
+	tx, leaves, p := txReplacingLeaf4(t, 7)
+	txid := tx.TxID()
+	flag := true
+	root := MerkleTreeParent(p.n03, p.n47)
+	prove0 := func(level1Extra ...*PathElement) *MerklePath {
+		return &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+			{{Offset: 0, Hash: leaves[0], Txid: &flag}, {Offset: 1, Hash: leaves[1]}},
+			append([]*PathElement{{Offset: 1, Hash: p.n23}}, level1Extra...),
+			{{Offset: 1, Hash: p.n47}},
+		}}
+	}
+
+	victim := NewBeef()
+	_, err := victim.MergeBump(prove0())
+	require.NoError(t, err)
+
+	// A genuine proof of leaf 0 plus junk at level 1 offset 3, which only leaves 4 and 5 read.
+	attacker := NewBeef()
+	attacker.BUMPs = []*MerklePath{prove0(&PathElement{Offset: 3, Hash: nthLeaf(t, 200)})}
+	require.True(t, attacker.IsValid(false))
+	raw, err := attacker.Bytes()
+	require.NoError(t, err)
+	_ = victim.MergeBeefBytes(raw) // accepting or refusing is fine; the honest merge below must work
+
+	honestPath := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		{{Offset: 4, Hash: txid, Txid: &flag}, {Offset: 5, Hash: leaves[5]}},
+		{{Offset: 3, Hash: p.n67}},
+		{{Offset: 0, Hash: p.n03}},
+	}}
+	tx.MerklePath = honestPath
+	honest := NewBeef()
+	honest.BUMPs = []*MerklePath{honestPath}
+	honest.Transactions[*txid] = &BeefTx{DataFormat: RawTxAndBumpIndex, Transaction: tx, BumpIndex: 0}
+	hraw, err := honest.Bytes()
+	require.NoError(t, err)
+
+	require.NoError(t, victim.MergeBeefBytes(hraw))
+	require.True(t, victim.IsValid(false))
+	got, err := victim.BUMPs[0].ComputeRoot(txid)
+	require.NoError(t, err)
+	require.True(t, got.Equal(*root))
+}
+
+// TestMergeBumpUnreadLeafDoesNotBlockHonestProof stores a proof carrying an
+// unflagged junk leaf that no proving climb reads. A later honest proof of the
+// junk leaf's sibling must still merge, and every proven leaf must still prove.
+func TestMergeBumpUnreadLeafDoesNotBlockHonestProof(t *testing.T) {
+	t.Parallel()
+	leaves, root, prove4, prove0 := eightLeafProofs(t)
+	p := eightLeafParentsOf(leaves)
+	flag := true
+	b := NewBeef()
+	// Stored first: a genuine proof of leaf 0 plus an unflagged junk leaf at offset 7.
+	prove0.Path[0] = append(prove0.Path[0], &PathElement{Offset: 7, Hash: nthLeaf(t, 201)})
+	_, err := b.MergeBump(prove0)
+	require.NoError(t, err)
+	_, err = b.MergeBump(prove4)
+	require.NoError(t, err)
+
+	prove6 := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		{{Offset: 6, Hash: leaves[6], Txid: &flag}, {Offset: 7, Hash: leaves[7]}},
+		{{Offset: 2, Hash: p.n45}},
+		{{Offset: 0, Hash: p.n03}},
+	}}
+	_, err = b.MergeBump(prove6)
+	require.NoError(t, err)
+	for _, i := range []int{0, 1, 4, 5, 6, 7} {
+		got, err := b.BUMPs[0].ComputeRoot(leaves[i])
+		require.NoError(t, err, "leaf %d", i)
+		require.True(t, got.Equal(*root), "leaf %d", i)
+	}
+}
+
+// TestMergeBumpUnreadParentDoesNotBlockHonestChildren stores a proof carrying a
+// junk interior node that no proving climb reads. A later honest proof that
+// supplies both of that node's children must still merge, and the junk node
+// must give way to them.
+func TestMergeBumpUnreadParentDoesNotBlockHonestChildren(t *testing.T) {
+	t.Parallel()
+	leaves, root, _, prove0 := eightLeafProofs(t)
+	p := eightLeafParentsOf(leaves)
+	flag := true
+	b := NewBeef()
+	// Stored first: a genuine proof of leaf 0 plus junk at level 1 offset 3,
+	// the parent of leaves 6 and 7, which only leaves 4 to 7 read.
+	prove0.Path[1] = append(prove0.Path[1], &PathElement{Offset: 3, Hash: nthLeaf(t, 202)})
+	_, err := b.MergeBump(prove0)
+	require.NoError(t, err)
+
+	prove6 := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		{{Offset: 6, Hash: leaves[6], Txid: &flag}, {Offset: 7, Hash: leaves[7]}},
+		{{Offset: 2, Hash: p.n45}},
+		{{Offset: 0, Hash: p.n03}},
+	}}
+	_, err = b.MergeBump(prove6)
+	require.NoError(t, err)
+	for _, i := range []int{0, 1, 6, 7} {
+		got, err := b.BUMPs[0].ComputeRoot(leaves[i])
+		require.NoError(t, err, "leaf %d", i)
+		require.True(t, got.Equal(*root), "leaf %d", i)
+	}
+	require.Nil(t, b.BUMPs[0].FindLeafByOffset(1, 3), "the junk parent of leaves 6 and 7 must be dropped")
+}

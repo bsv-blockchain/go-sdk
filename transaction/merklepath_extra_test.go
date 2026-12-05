@@ -394,6 +394,47 @@ func TestCombineRejectsGarbageOnComputedInterior(t *testing.T) {
 	require.Error(t, other.Combine(m), "m's unflagged leaf 12 must still prove when other is the receiver")
 }
 
+// TestCombineUnreadDuplicateMarkerGivesWayToChildren stores a duplicate marker
+// over two stored leaves, where no proving climb reads it. Merging a path that
+// proves a leaf through those leaves must drop the marker, so that leaf proves.
+func TestCombineUnreadDuplicateMarkerGivesWayToChildren(t *testing.T) {
+	t.Parallel()
+	leaves := make([]*chainhash.Hash, 6)
+	for i := range leaves {
+		leaves[i] = nthLeaf(t, byte(i+1))
+	}
+	tree := merkleTreeLevels(leaves)
+	root := tree[len(tree)-1][0]
+	dup, flag := true, true
+	level0 := func() []*PathElement {
+		return []*PathElement{
+			{Offset: 0, Hash: leaves[0]},
+			{Offset: 1, Hash: leaves[1]},
+			{Offset: 2, Hash: leaves[2], Txid: &flag},
+			{Offset: 3, Hash: leaves[3]},
+		}
+	}
+	// Leaves 0 and 1 prove; the marker at level 1 offset 0 only breaks leaves 2 and 3.
+	m := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		level0(),
+		{{Offset: 0, Duplicate: &dup}},
+		{{Offset: 1, Hash: tree[2][1]}},
+	}}
+	other := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		level0(),
+		{},
+		{{Offset: 1, Hash: tree[2][1]}},
+	}}
+	got, err := other.ComputeRoot(leaves[2])
+	require.NoError(t, err)
+	require.True(t, got.Equal(*root))
+
+	require.NoError(t, m.Combine(other))
+	got, err = m.ComputeRoot(leaves[2])
+	require.NoError(t, err)
+	require.True(t, got.Equal(*root))
+}
+
 func TestCombineRejectsTxidCopiedToLowerOffset(t *testing.T) {
 	t.Parallel()
 	leaves, root, m, other := eightLeafProofs(t)
