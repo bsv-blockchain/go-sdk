@@ -474,6 +474,7 @@ func classifyVerifySignatureFailure(context string, result *wallet.VerifySignatu
 // happens only on the initiator side of a handshake started without an
 // identity key: the responder may send its certificate response before its
 // initial response, which is what records the peer's identity on the session.
+// The initial response passes it too, since binding that session is its job.
 func checkSessionPeer(session *PeerSession, senderPublicKey *ec.PublicKey, allowUnboundPeer bool, context string) error {
 	if senderPublicKey == nil {
 		return fmt.Errorf("%s - identity key is required - %w", context, ErrInvalidMessage)
@@ -688,6 +689,11 @@ func (p *Peer) handleInitialResponse(ctx context.Context, message *AuthMessage, 
 	session, err := p.sessionManager.GetSession(message.YourNonce)
 	if err != nil || session == nil {
 		return ErrSessionNotFound
+	}
+	// A session that already has a peer (the identity the caller asked for,
+	// or the one an earlier handshake bound) must not be rebound to another.
+	if peerErr := checkSessionPeer(session, senderPublicKey, true, "initial response"); peerErr != nil {
+		return peerErr
 	}
 
 	// Decode the nonces first before concatenating

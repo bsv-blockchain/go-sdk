@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 	"time"
@@ -170,5 +171,66 @@ func TestCertificatesRequestedBySenderWithoutKnownPeerIdentity(t *testing.T) {
 	case <-messageReceived:
 	case <-time.After(500 * time.Millisecond):
 		require.Fail(t, "Bob never received Alice's message")
+	}
+}
+
+// An initial response names its session by YourNonce too, so it must not let
+// another identity take over a session that is already bound to its peer.
+func TestInitialResponseFromAnotherIdentityCannotRebindASession(t *testing.T) {
+	alice, bob, session := bobsSessionWithAlice(t)
+	peerNonceBefore := session.PeerNonce
+
+	malloryKey, err := ec.NewPrivateKey()
+	require.NoError(t, err)
+	malloryWallet := wallet.NewTestWallet(t, malloryKey, wallet.WithTestWalletName("Mallory"))
+
+	malloryNonce := string(utils.RandomBase64(32))
+	bobsNonceBytes, err := base64.StdEncoding.DecodeString(session.SessionNonce)
+	require.NoError(t, err)
+	malloryNonceBytes, err := base64.StdEncoding.DecodeString(malloryNonce)
+	require.NoError(t, err)
+	sig, err := malloryWallet.CreateSignature(t.Context(), wallet.CreateSignatureArgs{
+		EncryptionArgs: wallet.EncryptionArgs{
+			ProtocolID: wallet.Protocol{
+				SecurityLevel: wallet.SecurityLevelEveryAppAndCounterparty,
+				Protocol:      auth.AUTH_PROTOCOL_ID,
+			},
+			KeyID: session.SessionNonce + " " + malloryNonce,
+			Counterparty: wallet.Counterparty{
+				Type:         wallet.CounterpartyTypeOther,
+				Counterparty: bob.IdentityKey,
+			},
+		},
+		Data: append(bobsNonceBytes, malloryNonceBytes...),
+	}, "")
+	require.NoError(t, err)
+
+	err = injectIntoBob(t, bob, &auth.AuthMessage{
+		Version:      auth.AUTH_VERSION,
+		MessageType:  auth.MessageTypeInitialResponse,
+		IdentityKey:  malloryKey.PubKey(),
+		Nonce:        malloryNonce,
+		InitialNonce: malloryNonce,
+		YourNonce:    session.SessionNonce,
+		Signature:    sig.Signature.Serialize(),
+	})
+	require.ErrorIs(t, err, auth.ErrSessionPeerMismatch)
+
+	stored, err := bob.SessionManager.GetSession(session.SessionNonce)
+	require.NoError(t, err)
+	require.True(t, stored.PeerIdentityKey.IsEqual(alice.IdentityKey), "the session must stay bound to Alice")
+	require.Equal(t, peerNonceBefore, stored.PeerNonce)
+
+	received := make(chan *ec.PublicKey, 1)
+	bob.ListenForGeneralMessages(func(_ context.Context, sender *ec.PublicKey, _ []byte) error {
+		received <- sender
+		return nil
+	})
+	require.NoError(t, alice.ToPeer(t.Context(), anyMessage, bob.IdentityKey, 5000))
+	select {
+	case sender := <-received:
+		require.True(t, sender.IsEqual(alice.IdentityKey))
+	case <-time.After(500 * time.Millisecond):
+		require.Fail(t, "Bob never received Alice's message after the rejected rebind")
 	}
 }
