@@ -16,6 +16,7 @@
 #   jq -r '.[].Fingerprint' /tmp/nogit.json /tmp/hist.json | sort -u
 #
 0ed3548d0482f674940779d3c120ad54eab178f8:auth/transports/simplified_http_transport_test.go:generic-api-key:68
+13d34697197b5e00aa0c454bc14197f84925b2c2:auth/peer_session_binding_test.go:generic-api-key:19
 15362a9b993992d6944a56d22c4ec055a85d99ca:ec/encryption_test.go:generic-api-key:12
 1703d7cc8ab4ffb8f9cb37e31c06f41cc8aa3b18:internal/conformance/auth/brc31_handshake_conformance_test.go:generic-api-key:420
 1703d7cc8ab4ffb8f9cb37e31c06f41cc8aa3b18:internal/conformance/transactions/broadcast/broadcast_conformance_test.go:generic-api-key:296
