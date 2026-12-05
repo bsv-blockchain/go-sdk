@@ -16,15 +16,13 @@ import (
 	"github.com/bsv-blockchain/go-sdk/wallet/testcertificates"
 )
 
-const malloryPrivKeyHex = "5a4f1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8"
-
 // mallorysMessageOnAlicesSession builds a message of the given type from
 // Mallory that names Bob's session with Alice in YourNonce. Mallory signs
 // data with her own key for counterparty Bob, the way an honest sender
 // would, so the signature checks out against the IdentityKey she claims.
 func mallorysMessageOnAlicesSession(t *testing.T, bob *Actor, bobsSessionNonce string, msgType auth.MessageType, data []byte) *auth.AuthMessage {
 	t.Helper()
-	malloryKey, err := ec.PrivateKeyFromHex(malloryPrivKeyHex)
+	malloryKey, err := ec.NewPrivateKey()
 	require.NoError(t, err)
 	malloryWallet := wallet.NewTestWallet(t, malloryKey, wallet.WithTestWalletName("Mallory"))
 
