@@ -590,15 +590,21 @@ func (m *MerklePath) combineVerified(other *MerklePath) (bool, error) {
 			return int(a.Offset) - int(b.Offset) //nolint:gosec // G115 -- merkle path offsets are bounded well within int range by tree size
 		})
 	}
-	if pathsEqual(m.Path, newPath) {
+	unchanged := pathsEqual(m.Path, newPath)
+	if unchanged && pathsEqual(other.Path, newPath) {
 		return false, nil
 	}
 
 	// Every level-0 hash that already proved expected, from either input, must
 	// still do so when climbed the way ComputeRoot climbs: from the lowest
 	// offset that holds that hash, and from the lowest hashed offset overall.
+	// This holds even when m.Path does not change: other's proven leaves may
+	// not prove in m.
 	if err := mergedLevel0StillProves(left, right, levels, expected); err != nil {
 		return false, err
+	}
+	if unchanged {
+		return false, nil
 	}
 
 	m.Path = newPath

@@ -435,6 +435,36 @@ func TestCombineUnreadDuplicateMarkerGivesWayToChildren(t *testing.T) {
 	require.True(t, got.Equal(*root))
 }
 
+// TestCombineChecksIncomingLeavesWhenPathUnchanged merges a proof whose nodes
+// the receiver already holds, so the receiver's path does not change. The
+// receiver also holds a copy of the proof's txid at a lower offset, where
+// ComputeRoot would start, so the txid does not prove there. The merge must be
+// refused rather than reported as done.
+func TestCombineChecksIncomingLeavesWhenPathUnchanged(t *testing.T) {
+	t.Parallel()
+	leaves, root, prove4, _ := eightLeafProofs(t)
+	p := eightLeafParentsOf(leaves)
+	flag := true
+	m := &MerklePath{BlockHeight: 900, Path: [][]*PathElement{
+		{
+			{Offset: 0, Hash: leaves[0], Txid: &flag},
+			{Offset: 1, Hash: leaves[1]},
+			{Offset: 2, Hash: leaves[4]},
+			{Offset: 4, Hash: leaves[4], Txid: &flag},
+			{Offset: 5, Hash: leaves[5]},
+		},
+		{{Offset: 1, Hash: p.n23}, {Offset: 3, Hash: p.n67}},
+		{{Offset: 0, Hash: p.n03}, {Offset: 1, Hash: p.n47}},
+	}}
+	got, err := prove4.ComputeRoot(leaves[4])
+	require.NoError(t, err)
+	require.True(t, got.Equal(*root))
+	_, err = m.ComputeRoot(leaves[4])
+	require.Error(t, err, "the lower copy stops leaf 4 proving in m")
+
+	require.Error(t, m.Combine(prove4))
+}
+
 func TestCombineRejectsTxidCopiedToLowerOffset(t *testing.T) {
 	t.Parallel()
 	leaves, root, m, other := eightLeafProofs(t)
