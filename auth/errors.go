@@ -75,6 +75,7 @@ func IsAuthError(err error) bool {
 		ErrInvalidNonce,
 		ErrCertificateValidation,
 		ErrReplayedNonce,
+		ErrSessionPeerMismatch,
 	}
 
 	for _, authErr := range authErrors {
