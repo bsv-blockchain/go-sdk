@@ -1089,6 +1089,10 @@ func (b *Beef) MergeBeefBytes(beef []byte) error {
 	return b.MergeBeef(otherBeef)
 }
 
+// MergeBeef merges otherBeef's proofs into b with MergeBump, then its
+// transactions. It is not atomic: it stops at the first error, and proofs and
+// transactions merged before that error stay in b. When a proof is refused, no
+// transactions are merged.
 func (b *Beef) MergeBeef(otherBeef *Beef) error {
 	for _, bump := range otherBeef.BUMPs {
 		if _, err := b.MergeBump(bump); err != nil {
