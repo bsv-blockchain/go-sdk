@@ -131,6 +131,96 @@ func TestSimplifiedHTTPTransportSend(t *testing.T) {
 	}
 }
 
+// signedRequestBody reads the body field out of a general message payload, independently of authpayload.ToHTTPRequest.
+func signedRequestBody(t *testing.T, payload []byte) []byte {
+	t.Helper()
+	r := util.NewReader(payload)
+	_, err := r.ReadBytes(brc104.RequestIDLength)
+	require.NoError(t, err)
+	_, err = r.ReadString() // method
+	require.NoError(t, err)
+	_, err = r.ReadOptionalString() // path
+	require.NoError(t, err)
+	_, err = r.ReadOptionalString() // search
+	require.NoError(t, err)
+	numHeaders, err := r.ReadVarInt()
+	require.NoError(t, err)
+	for range numHeaders {
+		_, err = r.ReadString()
+		require.NoError(t, err)
+		_, err = r.ReadString()
+		require.NoError(t, err)
+	}
+	body, err := r.ReadOptionalBytes()
+	require.NoError(t, err)
+	return body
+}
+
+func TestSimplifiedHTTPTransportSendsTheSignedJSONBody(t *testing.T) {
+	tests := map[string]struct {
+		body io.Reader
+	}{
+		"POST with JSON content type and no body": {
+			body: nil,
+		},
+		"POST with explicit {} body": {
+			body: bytes.NewReader([]byte(`{}`)),
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			// given:
+			var wireBody []byte
+			var wireContentLength int64
+			var wireTransferEncoding []string
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var err error
+				wireBody, err = io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				wireContentLength = r.ContentLength
+				wireTransferEncoding = r.TransferEncoding
+
+				w.Header().Set(brc104.HeaderVersion, "0.1")
+				w.Header().Set(brc104.HeaderIdentityKey, "02dae142239f2f2b065759cd6b3599002b5a927ba533653ccdfdafd3ae262c9410")
+				w.Header().Set(brc104.HeaderRequestID, r.Header.Get(brc104.HeaderRequestID))
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			transport, err := NewSimplifiedHTTPTransport(&SimplifiedHTTPTransportOptions{BaseURL: server.URL})
+			require.NoError(t, err)
+			require.NoError(t, transport.OnData(func(context.Context, *auth.AuthMessage) error { return nil }))
+
+			// and: the payload is built the way AuthFetch builds it
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/test", tc.body)
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+
+			payload, err := authpayload.FromHTTPRequest(bytes.Repeat([]byte{1}, brc104.RequestIDLength), req)
+			require.NoError(t, err)
+
+			pubKey, err := ec.PublicKeyFromString("02bbc996771abe50be940a9cfd91d6f28a70d139f340bedc8cdd4f236e5e9c9889")
+			require.NoError(t, err)
+
+			// when:
+			err = transport.Send(t.Context(), &auth.AuthMessage{
+				Version:     "0.1",
+				MessageType: auth.MessageTypeGeneral,
+				IdentityKey: pubKey,
+				Payload:     payload,
+			})
+
+			// then:
+			require.NoError(t, err)
+			assert.Equal(t, []byte(`{}`), signedRequestBody(t, payload), "signed body")
+			assert.Equal(t, []byte(`{}`), wireBody, "body on the wire")
+			assert.Equal(t, int64(2), wireContentLength, "Content-Length on the wire")
+			assert.Empty(t, wireTransferEncoding, "Transfer-Encoding on the wire")
+		})
+	}
+}
+
 func TestSimplifiedHTTPTransportOnData(t *testing.T) {
 	transport, err := NewSimplifiedHTTPTransport(&SimplifiedHTTPTransportOptions{
 		BaseURL: "http://example.com",
