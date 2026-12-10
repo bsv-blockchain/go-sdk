@@ -164,7 +164,9 @@ func dispatchLookupPost(t *testing.T, in vectorInput, exp vectorExpected) {
 		gotReq = r
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(wantStatus)
-		_ = json.NewEncoder(w).Encode(exp.Body)
+		if err := json.NewEncoder(w).Encode(exp.Body); err != nil {
+			t.Errorf("encode lookup response: %v", err)
+		}
 	}))
 	defer server.Close()
 

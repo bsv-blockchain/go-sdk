@@ -29,7 +29,7 @@ func TestHTTPSOverlayBroadcastFacilitatorSuccess(t *testing.T) {
 
 		w.Header().Set(headerContentType, "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(expectedSteak)
+		assert.NoError(t, json.NewEncoder(w).Encode(expectedSteak))
 	}))
 	defer server.Close()
 
@@ -98,7 +98,7 @@ func TestHTTPSOverlayBroadcastFacilitatorEmptySteak(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(headerContentType, "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(emptySteak)
+		assert.NoError(t, json.NewEncoder(w).Encode(emptySteak))
 	}))
 	defer server.Close()
 

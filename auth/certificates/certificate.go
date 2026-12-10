@@ -6,6 +6,7 @@
 package certificates
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -54,28 +55,24 @@ type Certificate struct {
 
 type SignatureHex []byte
 
-func (s *SignatureHex) UnmarshalJSON(bytes []byte) error {
-	if len(bytes) == 0 {
+func (s *SignatureHex) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 {
 		*s = nil
 		return nil
 	}
 
-	if len(bytes) < 2 {
-		return fmt.Errorf("signature hex must be JSON string type %s", bytes)
+	encoded, hasOpeningQuote := bytes.CutPrefix(data, []byte(`"`))
+	encoded, hasClosingQuote := bytes.CutSuffix(encoded, []byte(`"`))
+	if !hasOpeningQuote || !hasClosingQuote {
+		return fmt.Errorf("signature hex must be JSON string type %s", data)
 	}
 
-	if bytes[0] != '"' || bytes[len(bytes)-1] != '"' {
-		return fmt.Errorf("signature hex must be JSON string type %s", bytes)
-	}
-
-	bytes = bytes[1 : len(bytes)-1]
-
-	if len(bytes)%2 != 0 {
-		return fmt.Errorf("signature hex must have even size %s", bytes)
+	if len(encoded)%2 != 0 {
+		return fmt.Errorf("signature hex must have even size %s", encoded)
 	}
 
 	var err error
-	*s, err = hex.DecodeString(string(bytes))
+	*s, err = hex.DecodeString(string(encoded))
 	if err != nil {
 		return fmt.Errorf("failed to decode signature hex: %w", err)
 	}

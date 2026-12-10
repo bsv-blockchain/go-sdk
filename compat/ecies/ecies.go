@@ -1,7 +1,9 @@
 package compat
 
 import (
+	"crypto/aes"
 	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"math/big"
@@ -103,35 +105,41 @@ func ElectrumEncrypt(message []byte,
 
 // ElectrumDecrypt decrypts a message using ECIES using Electrum decryption method
 func ElectrumDecrypt(encryptedData []byte, toPrivateKey *ec.PrivateKey, fromPublicKey *ec.PublicKey) ([]byte, error) {
-	if len(encryptedData) < 52 { // Minimum length: 4 (magic) + 16 (min cipher) + 32 (mac)
+	const (
+		magic         = "BIE1"
+		publicKeySize = ec.PubKeyBytesLenCompressed
+	)
+	if len(encryptedData) < len(magic)+aes.BlockSize+sha256.Size {
 		return nil, errors.New("invalid encrypted text: length")
 	}
-	magic := encryptedData[:4]
-	if string(magic) != "BIE1" {
+	if string(encryptedData[:len(magic)]) != magic {
 		return nil, errors.New("invalid cipher text: invalid magic bytes")
 	}
 
+	authenticatedData := encryptedData[:len(encryptedData)-sha256.Size]
+	payload := authenticatedData[len(magic):]
 	var sharedSecret []byte
-	var cipherText []byte
+	cipherText := payload
 
 	if fromPublicKey != nil {
 		// Use counterparty public key to derive shared secret
 		x, y := toPrivateKey.ScalarMult(fromPublicKey.X, fromPublicKey.Y, toPrivateKey.D.Bytes())
 		sharedSecret = (&ec.PublicKey{X: x, Y: y}).Compressed()
-		if len(encryptedData) > 69 { // 4 (magic) + 33 (pubkey) + 32 (mac)
-			cipherText = encryptedData[37 : len(encryptedData)-32]
-		} else {
-			cipherText = encryptedData[4 : len(encryptedData)-32]
+		if len(payload) > publicKeySize {
+			cipherText = payload[publicKeySize:]
 		}
 	} else {
+		if len(payload) < publicKeySize+aes.BlockSize {
+			return nil, errors.New("invalid encrypted text: length")
+		}
 		// Use ephemeral public key to derive shared secret
-		ephemeralPublicKey, err := ec.ParsePubKey(encryptedData[4:37])
+		ephemeralPublicKey, err := ec.ParsePubKey(payload[:publicKeySize])
 		if err != nil {
 			return nil, err
 		}
 		x, y := ephemeralPublicKey.ScalarMult(ephemeralPublicKey.X, ephemeralPublicKey.Y, toPrivateKey.D.Bytes())
 		sharedSecret = (&ec.PublicKey{X: x, Y: y}).Compressed()
-		cipherText = encryptedData[37 : len(encryptedData)-32]
+		cipherText = payload[publicKeySize:]
 	}
 
 	// Derive key_e, iv and key_m
@@ -139,8 +147,8 @@ func ElectrumDecrypt(encryptedData []byte, toPrivateKey *ec.PrivateKey, fromPubl
 	iv, keyE, keyM := key[0:16], key[16:32], key[32:]
 
 	// Verify mac
-	mac := encryptedData[len(encryptedData)-32:]
-	macRecalculated := c.Sha256HMAC(encryptedData[:len(encryptedData)-32], keyM)
+	mac := encryptedData[len(authenticatedData):]
+	macRecalculated := c.Sha256HMAC(authenticatedData, keyM)
 	if !reflect.DeepEqual(mac, macRecalculated) {
 		return nil, errors.New("incorrect password")
 	}

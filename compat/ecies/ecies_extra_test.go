@@ -57,13 +57,13 @@ func TestElectrumDecryptErrors(t *testing.T) {
 
 	t.Run("invalid ephemeral public key", func(t *testing.T) {
 		t.Parallel()
-		data := make([]byte, 52)
+		data := make([]byte, 4+33+16+32)
 		copy(data, "BIE1")
 		for i := 4; i < 37; i++ {
 			data[i] = 0xff // not a valid curve point
 		}
 		_, err := ElectrumDecrypt(data, priv, nil)
-		require.Error(t, err)
+		require.ErrorContains(t, err, "invalid magic in compressed pubkey string")
 	})
 
 	t.Run("mac mismatch", func(t *testing.T) {

@@ -1061,7 +1061,7 @@ func merkleParentOf(left, right *PathElement) (*chainhash.Hash, bool) {
 
 // nodeMatchesParent reports whether el's value is parent. known is false when
 // el is a duplicate marker whose sibling hash is not available to compare.
-func nodeMatchesParent(el *PathElement, parent *chainhash.Hash, level map[uint64]*PathElement) (match bool, known bool) {
+func nodeMatchesParent(el *PathElement, parent *chainhash.Hash, level map[uint64]*PathElement) (match, known bool) {
 	if el == nil || parent == nil {
 		return false, false
 	}

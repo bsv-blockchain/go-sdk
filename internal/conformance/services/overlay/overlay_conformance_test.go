@@ -204,7 +204,9 @@ func TestOverlaySubmit(t *testing.T) {
 			gotBody, _ = io.ReadAll(r.Body)
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(wantStatus)
-			_ = json.NewEncoder(w).Encode(exp.Body)
+			if err := json.NewEncoder(w).Encode(exp.Body); err != nil {
+				t.Errorf("encode submit response: %v", err)
+			}
 		}))
 		defer server.Close()
 
