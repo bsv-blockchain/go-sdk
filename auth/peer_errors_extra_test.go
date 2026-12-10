@@ -343,7 +343,7 @@ func TestHandleMessageSignatureErrors(t *testing.T) {
 
 	// Helper that builds a peer with a session and a parseable signature, then
 	// applies a VerifySignature override to exercise the verify branches.
-	setup := func(t *testing.T) (auth.SessionManager, string, []byte, *wallet.TestWallet, func(context.Context, *auth.AuthMessage) error) {
+	setup := func(t *testing.T) (string, []byte, *wallet.TestWallet, func(context.Context, *auth.AuthMessage) error) {
 		t.Helper()
 		w, sm, handler := newHandlerPeer(t)
 		ctx := t.Context()
@@ -366,11 +366,11 @@ func TestHandleMessageSignatureErrors(t *testing.T) {
 			Data: []byte("dummy"),
 		}, "")
 		require.NoError(t, err)
-		return sm, sessionNonce, sigRes.Signature.Serialize(), w, handler
+		return sessionNonce, sigRes.Signature.Serialize(), w, handler
 	}
 
 	t.Run("verify signature error", func(t *testing.T) {
-		_, sessionNonce, validSig, w, handler := setup(t)
+		sessionNonce, validSig, w, handler := setup(t)
 		ctx := t.Context()
 		w.OnVerifySignature().ReturnError(errBoom)
 		for _, mt := range authMessageTypesForErrors() {
@@ -390,7 +390,7 @@ func TestHandleMessageSignatureErrors(t *testing.T) {
 	})
 
 	t.Run("invalid signature is rejected", func(t *testing.T) {
-		_, sessionNonce, validSig, w, handler := setup(t)
+		sessionNonce, validSig, w, handler := setup(t)
 		ctx := t.Context()
 		w.OnVerifySignature().ReturnSuccess(&wallet.VerifySignatureResult{Valid: false})
 		for _, mt := range authMessageTypesForErrors() {

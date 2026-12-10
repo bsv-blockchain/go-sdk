@@ -295,9 +295,10 @@ func TestRequestedCertificateTypeIDAndFieldListJSON(t *testing.T) {
 	t.Run("unmarshal fails when decoded key is not 32 bytes", func(t *testing.T) {
 		// base64 of only 10 bytes — not 32
 		shortKey := base64.StdEncoding.EncodeToString([]byte("tooshort"))
-		badJSON, _ := json.Marshal(map[string][]string{shortKey: {"field1"}})
+		badJSON, err := json.Marshal(map[string][]string{shortKey: {"field1"}})
+		require.NoError(t, err)
 		var m utils.RequestedCertificateTypeIDAndFieldList
-		err := json.Unmarshal(badJSON, &m)
+		err = json.Unmarshal(badJSON, &m)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "expected 32 bytes")
 	})

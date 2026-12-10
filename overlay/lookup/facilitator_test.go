@@ -41,7 +41,7 @@ func TestHTTPSOverlayLookupFacilitatorSuccess(t *testing.T) {
 
 		w.Header().Set(headerContentType, contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(expectedAnswer)
+		assert.NoError(t, json.NewEncoder(w).Encode(expectedAnswer))
 	}))
 	defer server.Close()
 
@@ -116,7 +116,7 @@ func TestHTTPSOverlayLookupFacilitatorOutputListAnswer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(headerContentType, contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(expectedAnswer)
+		assert.NoError(t, json.NewEncoder(w).Encode(expectedAnswer))
 	}))
 	defer server.Close()
 
@@ -161,7 +161,7 @@ func TestHTTPSOverlayLookupFacilitatorXAggregationHeader(t *testing.T) {
 		assert.Equal(t, "yes", r.Header.Get("X-Aggregation"))
 		w.Header().Set(headerContentType, contentTypeJSON)
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(&LookupAnswer{Type: AnswerTypeFreeform})
+		assert.NoError(t, json.NewEncoder(w).Encode(&LookupAnswer{Type: AnswerTypeFreeform}))
 	}))
 	defer server.Close()
 
