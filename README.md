@@ -1,8 +1,13 @@
 <div align="center">
 
+<br/>
+
 # ⛓️&nbsp;&nbsp;BSV Blockchain | Go SDK
 
 **A unified, peer-to-peer, SPV-first Software Development Kit for building scalable applications on the BSV Blockchain in Go.**
+
+For developers building on the BSV Blockchain in Go.<br/>
+One toolkit for the full transaction lifecycle: construct, sign, verify, and broadcast.
 
 <br/>
 
@@ -60,63 +65,75 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="25%">
-       📦&nbsp;<a href="#-installation"><code>Installation</code></a>
+    <td align="center" width="33%">
+       🚀&nbsp;<a href="#-installation"><code>Installation</code></a>
     </td>
-    <td align="center" width="25%">
-       🚀&nbsp;<a href="#-basic-usage"><code>Basic&nbsp;Usage</code></a>
+    <td align="center" width="33%">
+       ⚡&nbsp;<a href="#-quick-start"><code>Quick&nbsp;Start</code></a>
     </td>
-    <td align="center" width="25%">
+    <td align="center" width="33%">
        ✨&nbsp;<a href="#-features"><code>Features</code></a>
-    </td>
-    <td align="center" width="25%">
-       🧪&nbsp;<a href="#-examples"><code>Examples</code></a>
     </td>
   </tr>
   <tr>
+    <td align="center">
+       🧭&nbsp;<a href="#-how-it-works"><code>How&nbsp;It&nbsp;Works</code></a>
+    </td>
     <td align="center">
        📚&nbsp;<a href="#-documentation"><code>Documentation</code></a>
     </td>
     <td align="center">
-       🧰&nbsp;<a href="#-tests"><code>Tests</code></a>
-    </td>
-    <td align="center">
-      🛠️&nbsp;<a href="#-code-standards"><code>Code&nbsp;Standards</code></a>
-    </td>
-    <td align="center">
-      🤖&nbsp;<a href="#-ai-usage--assistant-guidelines"><code>AI&nbsp;Usage</code></a>
+       🧰&nbsp;<a href="#-development"><code>Development</code></a>
     </td>
   </tr>
   <tr>
     <td align="center">
-       🤝&nbsp;<a href="#-contributing"><code>Contributing</code></a>
+       🧪&nbsp;<a href="#-examples--tests"><code>Examples&nbsp;&&nbsp;Tests</code></a>
+    </td>
+    <td align="center">
+       🔐&nbsp;<a href="#-security"><code>Security</code></a>
+    </td>
+    <td align="center">
+      🛠️&nbsp;<a href="#-code-standards"><code>Code&nbsp;Standards</code></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      🤖&nbsp;<a href="#-ai-usage--assistant-guidelines"><code>AI&nbsp;Usage</code></a>
     </td>
     <td align="center">
        👥&nbsp;<a href="#-maintainers"><code>Maintainers</code></a>
     </td>
     <td align="center">
-       ⚖️&nbsp;<a href="#-license"><code>License</code></a>
+       🤝&nbsp;<a href="#-contributing"><code>Contributing</code></a>
     </td>
-    <td align="center">
+  </tr>
+  <tr>
+    <td align="center" colspan="3">
+       ⚖️&nbsp;<a href="#-license"><code>License</code></a>
+       &nbsp;&nbsp;·&nbsp;&nbsp;
        🔗&nbsp;<a href="https://pkg.go.dev/github.com/bsv-blockchain/go-sdk"><code>Go&nbsp;Docs</code></a>
     </td>
   </tr>
 </table>
+
+<br/>
 <br/>
 
-## 🧩 What's Inside
+<a id="-whats-inside"></a>
 
-The **BSV Blockchain Go SDK** provides an updated and unified layer for developing scalable
+**The BSV Blockchain Go SDK provides an updated and unified layer for developing scalable
 applications on the BSV Blockchain. This SDK addresses the limitations of previous tools by offering a
-fresh, peer-to-peer approach, adhering to SPV, and ensuring privacy and scalability.
+fresh, peer-to-peer approach, adhering to SPV, and ensuring privacy and scalability.**
 
 It is a comprehensive toolkit for the full transaction lifecycle — constructing, signing, verifying, and
 broadcasting transactions — alongside cryptographic primitives, a network-compliant script interpreter,
 a BRC-100 wallet framework, peer authentication, overlay networks, identity, and on-chain storage.
 
 <br/>
+<br/>
 
-## 📦 Installation
+## 🚀 Installation
 
 **go-sdk** requires a [supported release of Go](https://golang.org/doc/devel/release.html#policy).
 
@@ -126,7 +143,9 @@ go get github.com/bsv-blockchain/go-sdk
 
 <br/>
 
-## 🚀 Basic Usage
+<a id="-basic-usage"></a>
+
+## ⚡ Quick Start
 
 Here's a [simple example](https://goplay.tools/snippet/WotzYGbOSQ6) of using the SDK to create and sign a P2PKH transaction:
 
@@ -197,63 +216,20 @@ See the [Go Doc](https://pkg.go.dev/github.com/bsv-blockchain/go-sdk) for a comp
 
 <br/>
 
-## 🧪 Examples
+## 🧭 How It Works
 
-Every example below is self-contained and thoroughly commented. Browse the full set in the
-[examples directory](./docs/examples).
+The toolkit is organized in layers, from the transaction lifecycle out to identity and storage.
+The links open the concept and package notes already in this repository.
 
-### Transactions
-- [Broadcaster](./docs/examples/broadcaster/) — Broadcast a transaction to the network (ARC/GorillaPool & WhatsOnChain).
-- [Create Simple TX](./docs/examples/create_simple_tx/) — Build and sign a basic P2PKH transaction.
-- [Create TX With Inscription](./docs/examples/create_tx_with_inscription/) — Create a transaction with an Ordinal inscription.
-- [Create TX With OP_RETURN](./docs/examples/create_tx_with_op_return/) — Embed data in a transaction with an OP_RETURN output.
-- [Fee Modeling](./docs/examples/fee_modeling/) — Calculate and model transaction fees.
-- [Set Source TX Output](./docs/examples/set_source_tx_output/) — Provide UTXO data (satoshis + locking script) to enable signing.
-- [Validate SPV](./docs/examples/validate_spv/) — Validate SPV by decoding BEEF and checking merkle roots.
-- [Verify BEEF](./docs/examples/verify_beef/) — Verify a BEEF structure.
-- [Verify Transaction](./docs/examples/verify_transaction/) — Verify a transaction's scripts, merkle path, and fees.
-- [GoBDK Integration](./docs/examples/bdk/) — Opt into native transaction validation and secp256k1 signatures.
-
-### Keys & Addresses
-- [Address From WIF](./docs/examples/address_from_wif/) — Derive an address from a WIF private key.
-- [Derive Child Key](./docs/examples/derive_child/) — Derive a child key using the BRC-42 method.
-- [Generate HD Key](./docs/examples/generate_hd_key/) — Generate a new hierarchical deterministic (HD) key.
-- [HD Key From XPub](./docs/examples/hd_key_from_xpub/) — Create an HD key from an extended public key (xPub).
-- [Key Shares To Backup](./docs/examples/keyshares_pk_to_backup/) — Split a private key into Shamir key-share backups.
-- [Key Shares From Backup](./docs/examples/keyshares_pk_from_backup/) — Reconstruct a private key from key shares.
-
-### Messaging & Authentication
-- [Authenticated Messaging](./docs/examples/authenticated_messaging/) — Authenticated peer messaging over a transport.
-- [ECIES Single](./docs/examples/ecies_single/) — ECIES encryption/decryption for a single recipient.
-- [ECIES Shared](./docs/examples/ecies_shared/) — ECIES using a shared secret between two parties.
-- [ECIES Electrum Binary](./docs/examples/ecies_electrum_binary/) — Electrum-compatible ECIES (binary format).
-- [Encrypted Message](./docs/examples/encrypted_message/) — Encrypt/decrypt and sign/verify messages.
-- [Identity Client](./docs/examples/identity_client/) — Create an identity client and reveal certificate attributes.
-
-### Wallet
-- [Create Wallet](./docs/examples/create_wallet/) — Generate entropy/mnemonic and create a new wallet.
-- [Get Public Key](./docs/examples/get_public_key/) — Retrieve an identity public key from a wallet.
-- [Create Signature](./docs/examples/create_signature/) — Create a digital signature with a wallet.
-- [Create HMAC](./docs/examples/create_hmac/) — Create and verify an HMAC via a wallet.
-- [Encrypt Data](./docs/examples/encrypt_data/) — Encrypt/decrypt data between wallets.
-- [HTTP Wallet](./docs/examples/http_wallet/) — Interact with a wallet using JSON over HTTP.
-
-### Registry
-- [Registry Register](./docs/examples/registry_register/) — Register a basket definition with the registry.
-- [Registry Resolve](./docs/examples/registry_resolve/) — Resolve a basket definition from the registry.
-
-### Storage
-- [Storage Uploader](./docs/examples/storage_uploader/) — Upload content to a storage service using a wallet.
-- [Storage Downloader](./docs/examples/storage_downloader/) — Download a file via a UHRP URL.
-
-### Networking
-- [WebSocket Peer](./docs/examples/websocket_peer/) — Peer communication over WebSocket.
-
-### Cryptography
-- [AES](./docs/examples/aes/) — Symmetric AES encryption/decryption examples.
-
-### Migration Guides
-- [Converting from go-bt](./docs/examples/GO_BT.md) — Guide for migrating from go-bt.
+| Layer                    | What the SDK provides                                                                                                                                                                                                                                                                                     | Further reading                                                                                                                                                                                                                                              |
+|--------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Transactions**         | A transaction builder for secure creation, signing, and serialization, with first-class BEEF (`Background Evaluation Extended Format`) and Atomic BEEF. Sats/kb fee modeling, plus broadcasters (ARC, TAAL, WhatsOnChain) and chain trackers.                                                            | [How transactions are built](./docs/concepts/HOW_TX.md), [signatures](./docs/concepts/TX_SIG.md), [BEEF](./docs/concepts/BEEF.md), [fees](./docs/concepts/FEE.md), [validation](./docs/concepts/TX_VALID.md), [chain trackers](./docs/concepts/CHAIN_SPV.md) |
+| **Script**               | Bitcoin script types, BIP-276 serialization, and a full, network-compliant [script interpreter](./script/interpreter/README.md). Reusable locking and unlocking templates, including [`p2pkh`](./transaction/template/p2pkh) and [`pushdrop`](./transaction/template/pushdrop).                            | [Opcodes](./docs/concepts/OP.md), [script templates](./docs/concepts/TEMPLATES.md)                                                                                                                                                                            |
+| **Cryptography**         | EC keys, ECDSA, Schnorr, hashing, AES (CBC/GCM), and DRBG. Type-42 key derivation for shared, invoice-numbered key universes. Shamir key splitting into N shares, recombined from any M of N. Compatibility packages: Base58, BIP32 (HD keys), BIP39 (mnemonics), Bitcoin Signed Message (BSM), and ECIES. | [Hashes](./docs/concepts/HASHES.md), [Type-42](./docs/concepts/42.md)                                                                                                                                                                                         |
+| **SPV**                  | Serializable SPV structures and tools for representing and verifying merkle proofs.                                                                                                                                                                                                                       | [Chain trackers and SPV](./docs/concepts/CHAIN_SPV.md)                                                                                                                                                                                                        |
+| **Wallet & messaging**   | A BRC-100 wallet `Interface`, `ProtoWallet`, wire-protocol serializer, and HTTP substrate. BRC-77 secure messaging to sign, verify, and encrypt recipient-specific messages.                                                                                                                              | [Wallet package](./wallet/README.md)                                                                                                                                                                                                                         |
+| **Peers & overlay**      | Mutual authentication (BRC-103/104) with master and verifiable certificates over HTTP and WebSocket. SHIP/SLAP topic broadcast and lookup/discovery for overlay services.                                                                                                                                 | [Authentication](./docs/concepts/AUTH.md), [overlay tools](./docs/concepts/OVERLAY_TOOLS.md)                                                                                                                                                                  |
+| **Identity & storage**   | Identity resolution, on-chain protocol, basket, and certificate definitions, and on-chain key-value storage. Upload and download content addressed by UHRP URLs.                                                                                                                                          | [Identity](./docs/concepts/IDENTITY.md), [identity client](./identity/README.md), [registry](./docs/concepts/REGISTRY.md)                                                                                                                                     |
 
 <br/>
 
@@ -261,13 +237,19 @@ Every example below is self-contained and thoroughly commented. Browse the full 
 
 This SDK is supported by multiple layers of documentation:
 
-- **API Reference** — the complete godocs at [pkg.go.dev/github.com/bsv-blockchain/go-sdk](https://pkg.go.dev/github.com/bsv-blockchain/go-sdk).
-- **Examples** — common usage patterns in the [examples directory](./docs/examples/README.md).
-- **Concepts** — high-level concepts and architectural decisions in [docs/concepts](./docs/concepts/README.md).
-- **Low-Level Details** — implementation details and specifications in [docs/low-level](./docs/low-level/README.md).
-- **Script Interpreter** — deep-dive documentation of the [Bitcoin script interpreter](./script/interpreter/README.md), based on the [Bitcoin Script specification](https://wiki.bitcoinsv.io/index.php/Script).
+| Document                                                                 | Description                                                                                                                                                                      |
+|--------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **[API Reference](https://pkg.go.dev/github.com/bsv-blockchain/go-sdk)** | The complete godocs at [pkg.go.dev/github.com/bsv-blockchain/go-sdk](https://pkg.go.dev/github.com/bsv-blockchain/go-sdk).                                                         |
+| **[Examples](./docs/examples/README.md)**                                | Common usage patterns in the [examples directory](./docs/examples/README.md).                                                                                                    |
+| **[Concepts](./docs/concepts/README.md)**                                | High-level concepts and architectural decisions in [docs/concepts](./docs/concepts/README.md).                                                                                   |
+| **[Low-Level Details](./docs/low-level/README.md)**                      | Implementation details and specifications in [docs/low-level](./docs/low-level/README.md).                                                                                       |
+| **[Script Interpreter](./script/interpreter/README.md)**                 | Deep-dive documentation of the [Bitcoin script interpreter](./script/interpreter/README.md), based on the [Bitcoin Script specification](https://wiki.bitcoinsv.io/index.php/Script). |
 
 <br/>
+
+## 🧰 Development
+
+Working on this repository uses [MAGE-X](https://github.com/mrz1836/mage-x), [go-pre-commit](https://github.com/mrz1836/go-pre-commit), and [goreleaser](https://github.com/goreleaser/goreleaser). The commands and links for each are below.
 
 <details>
 <summary><strong><code>Development Build Commands</code></strong></summary>
@@ -357,7 +339,79 @@ This brings all dependencies up to date in a single step, keeping your developme
 
 <br/>
 
-## 🧰 Tests
+<a id="-examples"></a>
+<a id="-tests"></a>
+
+## 🧪 Examples & Tests
+
+Every example below is self-contained and thoroughly commented. Browse the full set in the
+[examples directory](./docs/examples).
+
+### Transactions
+
+- [Broadcaster](./docs/examples/broadcaster/) — Broadcast a transaction to the network (ARC/GorillaPool & WhatsOnChain).
+- [Create Simple TX](./docs/examples/create_simple_tx/) — Build and sign a basic P2PKH transaction.
+- [Create TX With Inscription](./docs/examples/create_tx_with_inscription/) — Create a transaction with an Ordinal inscription.
+- [Create TX With OP_RETURN](./docs/examples/create_tx_with_op_return/) — Embed data in a transaction with an OP_RETURN output.
+- [Fee Modeling](./docs/examples/fee_modeling/) — Calculate and model transaction fees.
+- [Set Source TX Output](./docs/examples/set_source_tx_output/) — Provide UTXO data (satoshis + locking script) to enable signing.
+- [Validate SPV](./docs/examples/validate_spv/) — Validate SPV by decoding BEEF and checking merkle roots.
+- [Verify BEEF](./docs/examples/verify_beef/) — Verify a BEEF structure.
+- [Verify Transaction](./docs/examples/verify_transaction/) — Verify a transaction's scripts, merkle path, and fees.
+- [GoBDK Integration](./docs/examples/bdk/) — Opt into native transaction validation and secp256k1 signatures.
+
+### Keys & Addresses
+
+- [Address From WIF](./docs/examples/address_from_wif/) — Derive an address from a WIF private key.
+- [Derive Child Key](./docs/examples/derive_child/) — Derive a child key using the BRC-42 method.
+- [Generate HD Key](./docs/examples/generate_hd_key/) — Generate a new hierarchical deterministic (HD) key.
+- [HD Key From XPub](./docs/examples/hd_key_from_xpub/) — Create an HD key from an extended public key (xPub).
+- [Key Shares To Backup](./docs/examples/keyshares_pk_to_backup/) — Split a private key into Shamir key-share backups.
+- [Key Shares From Backup](./docs/examples/keyshares_pk_from_backup/) — Reconstruct a private key from key shares.
+
+### Messaging & Authentication
+
+- [Authenticated Messaging](./docs/examples/authenticated_messaging/) — Authenticated peer messaging over a transport.
+- [ECIES Single](./docs/examples/ecies_single/) — ECIES encryption/decryption for a single recipient.
+- [ECIES Shared](./docs/examples/ecies_shared/) — ECIES using a shared secret between two parties.
+- [ECIES Electrum Binary](./docs/examples/ecies_electrum_binary/) — Electrum-compatible ECIES (binary format).
+- [Encrypted Message](./docs/examples/encrypted_message/) — Encrypt/decrypt and sign/verify messages.
+- [Identity Client](./docs/examples/identity_client/) — Create an identity client and reveal certificate attributes.
+
+### Wallet
+
+- [Create Wallet](./docs/examples/create_wallet/) — Generate entropy/mnemonic and create a new wallet.
+- [Get Public Key](./docs/examples/get_public_key/) — Retrieve an identity public key from a wallet.
+- [Create Signature](./docs/examples/create_signature/) — Create a digital signature with a wallet.
+- [Create HMAC](./docs/examples/create_hmac/) — Create and verify an HMAC via a wallet.
+- [Encrypt Data](./docs/examples/encrypt_data/) — Encrypt/decrypt data between wallets.
+- [HTTP Wallet](./docs/examples/http_wallet/) — Interact with a wallet using JSON over HTTP.
+
+### Registry
+
+- [Registry Register](./docs/examples/registry_register/) — Register a basket definition with the registry.
+- [Registry Resolve](./docs/examples/registry_resolve/) — Resolve a basket definition from the registry.
+
+### Storage
+
+- [Storage Uploader](./docs/examples/storage_uploader/) — Upload content to a storage service using a wallet.
+- [Storage Downloader](./docs/examples/storage_downloader/) — Download a file via a UHRP URL.
+
+### Networking
+
+- [WebSocket Peer](./docs/examples/websocket_peer/) — Peer communication over WebSocket.
+
+### Cryptography
+
+- [AES](./docs/examples/aes/) — Symmetric AES encryption/decryption examples.
+
+### Migration Guides
+
+- [Converting from go-bt](./docs/examples/GO_BT.md) — Guide for migrating from go-bt.
+
+<br/>
+
+### Tests
 
 All unit tests run via [GitHub Actions](https://github.com/bsv-blockchain/go-sdk/actions) using the
 [GoFortress](.github/workflows/fortress.yml) workflow suite.
@@ -373,6 +427,16 @@ Run all tests with the race detector (slower):
 ```bash script
 magex test:race
 ```
+
+<br/>
+
+## 🔐 Security
+
+Any released version of **go-sdk** that is not marked as deprecated is actively supported and maintained.
+
+If you have found a security issue, do not open a public issue or pull request. Email a private report to [security@bsvassociation.org](mailto:security@bsvassociation.org) with a description of the issue and its impact, steps to reproduce or a proof of concept, and any known workarounds.
+
+The full process is in the [Security Policy](.github/SECURITY.md).
 
 <br/>
 
