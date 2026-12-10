@@ -155,8 +155,10 @@ func ToHTTPRequest(payload []byte, opts ...func(*HttpRequestDeserializationOptio
 		return nil, nil, fmt.Errorf("failed to read body from payload to create http request: %w", err)
 	}
 
-	if len(body) != 0 && !bytes.Equal(body, emptyJSONObject) {
+	// The body is signed as part of the payload, so it is sent as it is, {} included.
+	if len(body) != 0 {
 		req.Body = io.NopCloser(bytes.NewReader(body))
+		req.ContentLength = int64(len(body))
 	}
 
 	return requestID, req, nil
