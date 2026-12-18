@@ -346,9 +346,9 @@ func OutputIncludeFromString(s string) (OutputInclude, error) {
 // ListOutputsArgs defines filtering and options for listing wallet outputs.
 type ListOutputsArgs struct {
 	Basket                    string        `json:"basket"`
-	Tags                      []string      `json:"tags"`
-	TagQueryMode              QueryMode     `json:"tagQueryMode"` // "any" | "all"
-	Include                   OutputInclude `json:"include"`      // "locking scripts" | "entire transactions"
+	Tags                      []string      `json:"tags,omitempty"`
+	TagQueryMode              QueryMode     `json:"tagQueryMode,omitempty"` // "any" | "all"
+	Include                   OutputInclude `json:"include,omitempty"`      // "locking scripts" | "entire transactions"
 	IncludeCustomInstructions *bool         `json:"includeCustomInstructions,omitempty"`
 	IncludeTags               *bool         `json:"includeTags,omitempty"`
 	IncludeLabels             *bool         `json:"includeLabels,omitempty"`
@@ -430,7 +430,7 @@ type InternalizeOutput struct {
 type InternalizeActionArgs struct {
 	Tx             []byte              `json:"tx"` // BEEF encoded transaction
 	Description    string              `json:"description"`
-	Labels         []string            `json:"labels"`
+	Labels         []string            `json:"labels,omitempty"`
 	SeekPermission *bool               `json:"seekPermission,omitempty"`
 	Outputs        []InternalizeOutput `json:"outputs"`
 }

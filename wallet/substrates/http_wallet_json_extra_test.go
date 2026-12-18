@@ -55,6 +55,8 @@ func TestHTTPWalletJSONKeyMethodsEmitBRC100JSON(t *testing.T) {
 	responses := map[string]string{
 		"/getPublicKey": `{"publicKey":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"}`,
 		"/createHmac":   `{"hmac":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}`,
+		// A minimal DER signature (r = 1, s = 1): an answer without one is an error.
+		"/createSignature": `{"signature":[48,6,2,1,1,2,1,1]}`,
 	}
 	var gotPath string
 	var gotBody []byte
