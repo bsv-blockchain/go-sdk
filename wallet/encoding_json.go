@@ -140,8 +140,76 @@ func (c *CreateSignatureResult) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
+	// A result without a signature is not a result: without this check an
+	// answer of "{}" would decode into a non-nil zero signature and no error.
+	if aux.Signature.R == nil || aux.Signature.S == nil {
+		return fmt.Errorf("CreateSignatureResult has no signature")
+	}
+
 	c.Signature = (*ec.Signature)(&aux.Signature)
 	return nil
+}
+
+// UnmarshalJSON implements the json.Unmarshaler interface for GetPublicKeyResult.
+// A result without a public key is an error, not a nil key.
+func (r *GetPublicKeyResult) UnmarshalJSON(data []byte) error {
+	type alias GetPublicKeyResult
+	var aux alias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if aux.PublicKey == nil {
+		return fmt.Errorf("GetPublicKeyResult has no publicKey")
+	}
+	*r = GetPublicKeyResult(aux)
+	return nil
+}
+
+// jsonIdentityKeyArgs is the JSON form of GetPublicKeyArgs when the identity
+// key is asked for. No key is derived, so the derivation members
+// (protocolID, keyID, counterparty) are left out: their zero values
+// ([0,""] and null) are refused by wallets that validate what they are sent.
+type jsonIdentityKeyArgs struct {
+	Privileged       bool   `json:"privileged,omitempty"`
+	PrivilegedReason string `json:"privilegedReason,omitempty"`
+	SeekPermission   bool   `json:"seekPermission,omitempty"`
+	IdentityKey      bool   `json:"identityKey"`
+	ForSelf          *bool  `json:"forSelf,omitempty"`
+}
+
+// MarshalJSON implements the json.Marshaler interface for GetPublicKeyArgs.
+func (a GetPublicKeyArgs) MarshalJSON() ([]byte, error) {
+	if a.IdentityKey {
+		return json.Marshal(&jsonIdentityKeyArgs{
+			Privileged:       a.Privileged,
+			PrivilegedReason: a.PrivilegedReason,
+			SeekPermission:   a.SeekPermission,
+			IdentityKey:      true,
+			ForSelf:          a.ForSelf,
+		})
+	}
+	type alias GetPublicKeyArgs
+	return json.Marshal((*alias)(&a))
+}
+
+type (
+	aliasCreateActionArgs CreateActionArgs
+	jsonCreateActionArgs  struct {
+		*aliasCreateActionArgs
+
+		InputBEEF BytesList `json:"inputBEEF,omitempty"`
+	}
+)
+
+// MarshalJSON implements the json.Marshaler interface for CreateActionArgs.
+// inputBEEF is written as an array of byte values, the BRC-100 JSON form.
+// No UnmarshalJSON is needed: encoding/json reads a []byte from an array of
+// byte values as well as from a base64 string.
+func (a CreateActionArgs) MarshalJSON() ([]byte, error) {
+	return json.Marshal(&jsonCreateActionArgs{
+		aliasCreateActionArgs: (*aliasCreateActionArgs)(&a),
+		InputBEEF:             a.InputBEEF,
+	})
 }
 
 type (
