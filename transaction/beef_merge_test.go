@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -198,6 +199,139 @@ func TestFindAtomicTransactionStopsAtProvenAncestor(t *testing.T) {
 	source := resolved.Inputs[0].SourceTransaction
 	require.NotNil(t, source)
 	assert.NotNil(t, source.MerklePath, "a proven ancestor should carry its proof")
+}
+
+// Vector bytes from the TypeScript reference merge of a pathless child whose
+// BUMP is already held (bsv-blockchain/go-sdk#418).
+const (
+	heldBumpParentRaw = "0100000001aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000000151ffffffff02e8030000000000000151d007000000000000015100000000"
+	heldBumpChildRaw  = "010000000262b05fec8e8aee6e0c03973bcb20f71f87fa206d5edcbb298b564296a13ebd86000000000151ffffffff62b05fec8e8aee6e0c03973bcb20f71f87fa206d5edcbb298b564296a13ebd86010000000151ffffffff01c409000000000000015100000000"
+	heldBumpChildBump = "fe03350c0001010002094a74f1a0e0c3c4cafcc8b63e8062c0dfc48edda92acbe16662e367f9c26fa3"
+)
+
+func loadHeldBumpMergeFixture(t *testing.T) (parent, child *Transaction, bump *MerklePath) {
+	t.Helper()
+	var err error
+	parent, err = NewTransactionFromHex(heldBumpParentRaw)
+	require.NoError(t, err)
+	child, err = NewTransactionFromHex(heldBumpChildRaw)
+	require.NoError(t, err)
+	bump, err = NewMerklePathFromHex(heldBumpChildBump)
+	require.NoError(t, err)
+	return parent, child, bump
+}
+
+func requireHeldBumpProof(t *testing.T, beef *Beef, stored *BeefTx) {
+	t.Helper()
+	require.NotNil(t, stored)
+	assert.Equal(t, RawTxAndBumpIndex, stored.DataFormat)
+	assert.Equal(t, 0, stored.BumpIndex)
+	require.NotNil(t, stored.Transaction)
+	require.Len(t, beef.BUMPs, 1)
+	assert.Equal(t, beef.BUMPs[0], stored.Transaction.MerklePath)
+	assert.Len(t, beef.Transactions, 1)
+
+	require.NotEmpty(t, beef.BUMPs[0].Path)
+	require.NotEmpty(t, beef.BUMPs[0].Path[0])
+	leaf := beef.BUMPs[0].Path[0][0]
+	require.NotNil(t, leaf.Txid)
+	assert.True(t, *leaf.Txid)
+}
+
+func TestMergeTransactionAttachesHeldBump(t *testing.T) {
+	tests := []struct {
+		name        string
+		linkSources bool
+	}{
+		{name: "linked unproven parents are not merged", linkSources: true},
+		{name: "pathless transaction with no sources is stored proven", linkSources: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parent, child, bump := loadHeldBumpMergeFixture(t)
+			child.MerklePath = nil
+			if tt.linkSources {
+				require.Len(t, child.Inputs, 2)
+				for _, input := range child.Inputs {
+					input.SourceTransaction = parent
+				}
+			}
+
+			beef := NewBeef()
+			_, err := beef.MergeBump(bump)
+			require.NoError(t, err)
+
+			stored, err := beef.MergeTransaction(child)
+			require.NoError(t, err)
+			requireHeldBumpProof(t, beef, stored)
+
+			if tt.linkSources {
+				_, parentHeld := beef.Transactions[*parent.TxID()]
+				assert.False(t, parentHeld, "a held BUMP that proves the child must stop the ancestry walk")
+			}
+		})
+	}
+}
+
+func TestMergeTransactionHeldBumpMatchesReference(t *testing.T) {
+	// The bytes the TypeScript reference writes for case
+	// subject_proven_by_a_held_bump (bsv-blockchain/go-sdk#418).
+	const want = "0200beef01" + heldBumpChildBump + "010100" + heldBumpChildRaw
+
+	parent, child, bump := loadHeldBumpMergeFixture(t)
+	child.MerklePath = nil
+	for _, input := range child.Inputs {
+		input.SourceTransaction = parent
+	}
+
+	beef := NewBeef()
+	_, err := beef.MergeBump(bump)
+	require.NoError(t, err)
+	_, err = beef.MergeTransaction(child)
+	require.NoError(t, err)
+
+	got, err := beef.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, want, hex.EncodeToString(got))
+}
+
+func TestMergeTransactionFlagsHeldBumpSiblingLeaf(t *testing.T) {
+	// A held BUMP may carry the txid as a sibling hash, without the txid flag.
+	// Attaching it must flag that leaf so the BUMP reads as proving the txid.
+	_, child, bump := loadHeldBumpMergeFixture(t)
+	child.MerklePath = nil
+	notTxid := false
+	bump.Path[0][0].Txid = &notTxid
+
+	beef := NewBeef()
+	_, err := beef.MergeBump(bump)
+	require.NoError(t, err)
+
+	stored, err := beef.MergeTransaction(child)
+	require.NoError(t, err)
+	requireHeldBumpProof(t, beef, stored)
+}
+
+func TestMergeTransactionAttachesBumpHeldAfterUnprovenCopy(t *testing.T) {
+	// The transaction is stored unproven first; its BUMP arrives later. A
+	// pathless copy merged after that must not be skipped as a no-op.
+	_, first, bump := loadHeldBumpMergeFixture(t)
+	first.MerklePath = nil
+
+	beef := NewBeef()
+	stored, err := beef.MergeTransaction(first)
+	require.NoError(t, err)
+	require.Equal(t, RawTx, stored.DataFormat)
+
+	_, err = beef.MergeBump(bump)
+	require.NoError(t, err)
+
+	_, again, _ := loadHeldBumpMergeFixture(t)
+	again.MerklePath = nil
+	stored, err = beef.MergeTransaction(again)
+	require.NoError(t, err)
+	requireHeldBumpProof(t, beef, stored)
 }
 
 func TestMergeTransactionMergesAncestorsMissingFromPartialGraph(t *testing.T) {
