@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -271,6 +272,45 @@ func TestMergeTransactionAttachesHeldBump(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMergeTransactionHeldBumpMatchesReference(t *testing.T) {
+	// The bytes the TypeScript reference writes for case
+	// subject_proven_by_a_held_bump (bsv-blockchain/go-sdk#418).
+	const want = "0200beef01" + heldBumpChildBump + "010100" + heldBumpChildRaw
+
+	parent, child, bump := loadHeldBumpMergeFixture(t)
+	child.MerklePath = nil
+	for _, input := range child.Inputs {
+		input.SourceTransaction = parent
+	}
+
+	beef := NewBeef()
+	_, err := beef.MergeBump(bump)
+	require.NoError(t, err)
+	_, err = beef.MergeTransaction(child)
+	require.NoError(t, err)
+
+	got, err := beef.Bytes()
+	require.NoError(t, err)
+	assert.Equal(t, want, hex.EncodeToString(got))
+}
+
+func TestMergeTransactionFlagsHeldBumpSiblingLeaf(t *testing.T) {
+	// A held BUMP may carry the txid as a sibling hash, without the txid flag.
+	// Attaching it must flag that leaf so the BUMP reads as proving the txid.
+	_, child, bump := loadHeldBumpMergeFixture(t)
+	child.MerklePath = nil
+	notTxid := false
+	bump.Path[0][0].Txid = &notTxid
+
+	beef := NewBeef()
+	_, err := beef.MergeBump(bump)
+	require.NoError(t, err)
+
+	stored, err := beef.MergeTransaction(child)
+	require.NoError(t, err)
+	requireHeldBumpProof(t, beef, stored)
 }
 
 func TestMergeTransactionAttachesBumpHeldAfterUnprovenCopy(t *testing.T) {
