@@ -273,6 +273,27 @@ func TestMergeTransactionAttachesHeldBump(t *testing.T) {
 	}
 }
 
+func TestMergeTransactionAttachesBumpHeldAfterUnprovenCopy(t *testing.T) {
+	// The transaction is stored unproven first; its BUMP arrives later. A
+	// pathless copy merged after that must not be skipped as a no-op.
+	_, first, bump := loadHeldBumpMergeFixture(t)
+	first.MerklePath = nil
+
+	beef := NewBeef()
+	stored, err := beef.MergeTransaction(first)
+	require.NoError(t, err)
+	require.Equal(t, RawTx, stored.DataFormat)
+
+	_, err = beef.MergeBump(bump)
+	require.NoError(t, err)
+
+	_, again, _ := loadHeldBumpMergeFixture(t)
+	again.MerklePath = nil
+	stored, err = beef.MergeTransaction(again)
+	require.NoError(t, err)
+	requireHeldBumpProof(t, beef, stored)
+}
+
 func TestMergeTransactionMergesAncestorsMissingFromPartialGraph(t *testing.T) {
 	// A copy already in the graph may have been merged without its source
 	// links; a later copy that has them must still contribute the ancestry.

@@ -990,7 +990,7 @@ func (b *Beef) MergeTransactionWithTxid(txid *chainhash.Hash, tx *Transaction) (
 	// A transaction ancestry is a DAG, not a tree: the same ancestor is
 	// reachable by many paths, and without this check each path re-merges it
 	// and re-walks everything above it, which is exponential in the depth.
-	if existing := b.findTxid(txid); b.mergeWouldNotChange(existing, tx) {
+	if existing := b.findTxid(txid); b.mergeWouldNotChange(txid, existing, tx) {
 		return existing, nil
 	}
 
@@ -1036,7 +1036,7 @@ func (b *Beef) MergeTransactionWithTxid(txid *chainhash.Hash, tx *Transaction) (
 // mergeWouldNotChange reports whether merging tx over the already-stored
 // existing entry would leave the graph as it is, making the merge — and the
 // ancestry walk below it — skippable.
-func (b *Beef) mergeWouldNotChange(existing *BeefTx, tx *Transaction) bool {
+func (b *Beef) mergeWouldNotChange(txid *chainhash.Hash, existing *BeefTx, tx *Transaction) bool {
 	if existing == nil || existing.Transaction == nil || existing.DataFormat == TxIDOnly {
 		return false
 	}
@@ -1049,6 +1049,14 @@ func (b *Beef) mergeWouldNotChange(existing *BeefTx, tx *Transaction) bool {
 	// A proved transaction is terminal: its ancestry is never walked.
 	if existing.DataFormat == RawTxAndBumpIndex {
 		return true
+	}
+
+	// The stored copy is unproven but a BUMP merged after it proves it:
+	// merging attaches that BUMP.
+	for _, bump := range b.BUMPs {
+		if b.bumpProves(bump, txid) {
+			return false
+		}
 	}
 
 	// Otherwise the incoming copy is only worth merging if it can contribute an

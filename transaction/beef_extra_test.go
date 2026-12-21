@@ -672,7 +672,7 @@ func TestMergeWouldNotChange(t *testing.T) {
 	// Input carrying a source transaction but no SourceTXID to reason about.
 	nilSourceID := NewTransaction()
 	nilSourceID.AddInput(&TransactionInput{SourceTransaction: NewTransaction(), SequenceNumber: DefaultSequenceNumber})
-	assert.False(t, b.mergeWouldNotChange(existing, nilSourceID))
+	assert.False(t, b.mergeWouldNotChange(existing.Transaction.TxID(), existing, nilSourceID))
 
 	// Input whose source is not present in the beef as a raw transaction.
 	unknownSource := NewTransaction()
@@ -681,7 +681,7 @@ func TestMergeWouldNotChange(t *testing.T) {
 		SourceTransaction: NewTransaction(),
 		SequenceNumber:    DefaultSequenceNumber,
 	})
-	assert.False(t, b.mergeWouldNotChange(existing, unknownSource))
+	assert.False(t, b.mergeWouldNotChange(existing.Transaction.TxID(), existing, unknownSource))
 }
 
 func TestTrimUnreferencedBumpsEmpty(t *testing.T) {
