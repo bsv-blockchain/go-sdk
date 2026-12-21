@@ -220,29 +220,15 @@ func loadHeldBumpMergeFixture(t *testing.T) (parent, child *Transaction, bump *M
 	return parent, child, bump
 }
 
-func TestMergeTransactionAttachesHeldBumpAndSkipsUnprovenSources(t *testing.T) {
-	parent, child, bump := loadHeldBumpMergeFixture(t)
-	require.Len(t, child.Inputs, 2)
-	child.Inputs[0].SourceTransaction = parent
-	child.Inputs[1].SourceTransaction = parent
-	child.MerklePath = nil
-
-	beef := NewBeef()
-	_, err := beef.MergeBump(bump)
-	require.NoError(t, err)
-
-	stored, err := beef.MergeTransaction(child)
-	require.NoError(t, err)
+func requireHeldBumpProof(t *testing.T, beef *Beef, stored *BeefTx) {
+	t.Helper()
 	require.NotNil(t, stored)
 	assert.Equal(t, RawTxAndBumpIndex, stored.DataFormat)
 	assert.Equal(t, 0, stored.BumpIndex)
 	require.NotNil(t, stored.Transaction)
+	require.Len(t, beef.BUMPs, 1)
 	assert.Equal(t, beef.BUMPs[0], stored.Transaction.MerklePath)
-
-	_, parentHeld := beef.Transactions[*parent.TxID()]
-	assert.False(t, parentHeld, "a held BUMP that proves the child must stop the ancestry walk")
 	assert.Len(t, beef.Transactions, 1)
-	assert.Len(t, beef.BUMPs, 1)
 
 	require.NotEmpty(t, beef.BUMPs[0].Path)
 	require.NotEmpty(t, beef.BUMPs[0].Path[0])
@@ -251,26 +237,40 @@ func TestMergeTransactionAttachesHeldBumpAndSkipsUnprovenSources(t *testing.T) {
 	assert.True(t, *leaf.Txid)
 }
 
-func TestMergeTransactionAttachesHeldBumpToPathlessTransaction(t *testing.T) {
-	_, child, bump := loadHeldBumpMergeFixture(t)
-	child.MerklePath = nil
-	for _, input := range child.Inputs {
-		input.SourceTransaction = nil
+func TestMergeTransactionAttachesHeldBump(t *testing.T) {
+	tests := []struct {
+		name        string
+		linkSources bool
+	}{
+		{name: "linked unproven parents are not merged", linkSources: true},
+		{name: "pathless transaction with no sources is stored proven", linkSources: false},
 	}
 
-	beef := NewBeef()
-	_, err := beef.MergeBump(bump)
-	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parent, child, bump := loadHeldBumpMergeFixture(t)
+			child.MerklePath = nil
+			if tt.linkSources {
+				require.Len(t, child.Inputs, 2)
+				for _, input := range child.Inputs {
+					input.SourceTransaction = parent
+				}
+			}
 
-	stored, err := beef.MergeTransaction(child)
-	require.NoError(t, err)
-	require.NotNil(t, stored)
-	assert.Equal(t, RawTxAndBumpIndex, stored.DataFormat)
-	assert.Equal(t, 0, stored.BumpIndex)
-	require.NotNil(t, stored.Transaction)
-	assert.Equal(t, beef.BUMPs[0], stored.Transaction.MerklePath)
-	assert.Len(t, beef.Transactions, 1)
-	assert.Len(t, beef.BUMPs, 1)
+			beef := NewBeef()
+			_, err := beef.MergeBump(bump)
+			require.NoError(t, err)
+
+			stored, err := beef.MergeTransaction(child)
+			require.NoError(t, err)
+			requireHeldBumpProof(t, beef, stored)
+
+			if tt.linkSources {
+				_, parentHeld := beef.Transactions[*parent.TxID()]
+				assert.False(t, parentHeld, "a held BUMP that proves the child must stop the ancestry walk")
+			}
+		})
+	}
 }
 
 func TestMergeTransactionMergesAncestorsMissingFromPartialGraph(t *testing.T) {
