@@ -935,15 +935,50 @@ func (b *Beef) RemoveExistingTxid(txid *chainhash.Hash) {
 }
 
 func (b *Beef) tryToValidateBumpIndex(tx *BeefTx, txid *chainhash.Hash) {
-	if tx.DataFormat == TxIDOnly || tx.Transaction == nil || tx.Transaction.MerklePath == nil {
+	if tx.DataFormat == TxIDOnly || tx.Transaction == nil {
 		return
 	}
-	for _, node := range tx.Transaction.MerklePath.Path[0] {
-		if node.Hash != nil && node.Hash.Equal(*txid) {
-			return
+	if tx.Transaction.MerklePath != nil {
+		for _, node := range tx.Transaction.MerklePath.Path[0] {
+			if node.Hash != nil && node.Hash.Equal(*txid) {
+				return
+			}
 		}
+		tx.Transaction.MerklePath = nil
 	}
-	tx.Transaction.MerklePath = nil
+	if txid == nil {
+		return
+	}
+	// A pathless transaction (or one whose attached path did not prove it) is
+	// still proven when a BUMP already held by this BEEF carries the txid.
+	for i, bump := range b.BUMPs {
+		if !b.bumpProves(bump, txid) {
+			continue
+		}
+		tx.Transaction.MerklePath = bump
+		tx.DataFormat = RawTxAndBumpIndex
+		tx.BumpIndex = i
+		setBumpLeafTxid(bump, *txid)
+		return
+	}
+}
+
+// setBumpLeafTxid marks the level-0 leaf for txid so later validation treats
+// the BUMP as proving that transaction.
+func setBumpLeafTxid(bump *MerklePath, txid chainhash.Hash) {
+	if bump == nil || len(bump.Path) == 0 {
+		return
+	}
+	for _, leaf := range bump.Path[0] {
+		if leaf == nil || leaf.Hash == nil || !leaf.Hash.Equal(txid) {
+			continue
+		}
+		if leaf.Txid == nil || !*leaf.Txid {
+			flag := true
+			leaf.Txid = &flag
+		}
+		return
+	}
 }
 
 func (b *Beef) MergeTransaction(tx *Transaction) (*BeefTx, error) {
@@ -982,7 +1017,9 @@ func (b *Beef) MergeTransactionWithTxid(txid *chainhash.Hash, tx *Transaction) (
 	b.Transactions[*txid] = newTx
 	b.tryToValidateBumpIndex(newTx, txid)
 
-	if bumpIndex == nil {
+	// A proven transaction is terminal: its ancestry is not walked. The proof
+	// may have arrived on the transaction or already been held as a BUMP.
+	if newTx.DataFormat != RawTxAndBumpIndex {
 		for _, input := range tx.Inputs {
 			if input.SourceTransaction == nil {
 				continue
