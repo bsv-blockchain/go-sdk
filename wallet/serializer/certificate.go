@@ -60,9 +60,10 @@ func serializeCertificate(cert *wallet.Certificate, includeSignature bool) ([]by
 		w.WriteBytes(fieldValueBytes)
 	}
 
-	// Signature if included - matches original format
+	// Signature if included - matches original format.
+	// RawDER keeps an accepted encoding, including valid high-S DER.
 	if includeSignature && cert.Signature != nil {
-		w.WriteBytes(cert.Signature.Serialize())
+		w.WriteBytes(cert.Signature.RawDER())
 	}
 
 	return w.Buf, nil
