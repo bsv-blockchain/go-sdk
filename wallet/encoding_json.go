@@ -260,7 +260,12 @@ type (
 func (c Certificate) MarshalJSON() ([]byte, error) {
 	var sig BytesHex
 	if c.Signature != nil {
-		sig = c.Signature.Serialize()
+		// ToDER keeps a valid high S, which Serialize would rewrite.
+		der, err := c.Signature.ToDER()
+		if err != nil {
+			return nil, fmt.Errorf("error encoding signature: %w", err)
+		}
+		sig = der
 	}
 	return json.Marshal(&jsonCertificate{
 		Signature:        sig,
@@ -765,7 +770,12 @@ type (
 func (a AcquireCertificateArgs) MarshalJSON() ([]byte, error) {
 	var sigBytes BytesHex
 	if a.Signature != nil {
-		sigBytes = a.Signature.Serialize()
+		// ToDER keeps a valid high S, which Serialize would rewrite.
+		der, err := a.Signature.ToDER()
+		if err != nil {
+			return nil, fmt.Errorf("error encoding signature: %w", err)
+		}
+		sigBytes = der
 	}
 	return json.Marshal(&jsonAcquireCertificateArgs{
 		Signature:                   sigBytes,

@@ -34,6 +34,9 @@ var (
 // instead of silently truncating them.
 var ErrMessageTooLarge = errors.New("message is too large: must be hashed before signing")
 
+// ToDER returns the DER encoding of R and S as they are. Unlike Serialize, it
+// does not replace a high S with its low-S counterpart, so a signature parsed
+// from DER is written back with the same bytes.
 func (sig *Signature) ToDER() ([]byte, error) {
 	return asn1.Marshal(*sig)
 }

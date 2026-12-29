@@ -109,6 +109,12 @@ func NewCertificate(
 
 // ToBinary serializes the certificate into binary format
 func (c *Certificate) ToBinary(includeSignature bool) ([]byte, error) {
+	if includeSignature && len(c.Signature) > 0 {
+		if _, err := ec.ParseSignature(c.Signature); err != nil {
+			return nil, fmt.Errorf("failed to parse signature: %w", err)
+		}
+	}
+
 	walletCert, err := c.ToWalletCertificate()
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert certificate to wallet format: %w", err)
@@ -315,7 +321,10 @@ func FromWalletCertificate(walletCert *wallet.Certificate) (*Certificate, error)
 
 	var signature []byte
 	if walletCert.Signature != nil {
-		signature = walletCert.Signature.Serialize()
+		var err error
+		if signature, err = walletCert.Signature.ToDER(); err != nil {
+			return nil, fmt.Errorf("failed to encode signature: %w", err)
+		}
 	}
 
 	return &Certificate{

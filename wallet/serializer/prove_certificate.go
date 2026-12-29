@@ -24,12 +24,15 @@ func SerializeProveCertificateArgs(args *wallet.ProveCertificateArgs) ([]byte, e
 	// Encode revocationOutpoint
 	w.WriteBytes(encodeOutpoint(args.Certificate.RevocationOutpoint))
 
-	// Encode signature (hex)
+	// Encode signature (hex). ToDER keeps a valid high S.
+	var sigBytes []byte
 	if args.Certificate.Signature != nil {
-		w.WriteIntBytes(args.Certificate.Signature.Serialize())
-	} else {
-		w.WriteIntBytes(nil)
+		var err error
+		if sigBytes, err = args.Certificate.Signature.ToDER(); err != nil {
+			return nil, fmt.Errorf("error encoding signature: %w", err)
+		}
 	}
+	w.WriteIntBytes(sigBytes)
 
 	// Encode fields
 	fieldEntries := make([]string, 0, len(args.Certificate.Fields))

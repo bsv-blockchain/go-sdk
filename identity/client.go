@@ -120,6 +120,12 @@ func (c *Client) PubliclyRevealAttributes(
 		revocationOutpointString = certificate.RevocationOutpoint.String()
 	}
 
+	// ToDER keeps a valid high S, which Serialize would rewrite.
+	signature, err := certificate.Signature.ToDER()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to encode certificate signature: %w", err)
+	}
+
 	// Create a JSON object with certificate and keyring
 	certWithKeyring := map[string]interface{}{
 		"type":               certificate.Type,
@@ -128,7 +134,7 @@ func (c *Client) PubliclyRevealAttributes(
 		"certifier":          certificate.Certifier.Compressed(),
 		"revocationOutpoint": revocationOutpointString,
 		"fields":             certificate.Fields,
-		"signature":          hex.EncodeToString(certificate.Signature.Serialize()),
+		"signature":          hex.EncodeToString(signature),
 		"keyring":            proveResult.KeyringForVerifier,
 	}
 

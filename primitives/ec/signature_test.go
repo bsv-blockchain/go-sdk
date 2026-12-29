@@ -749,3 +749,26 @@ func TestSignatureIsEqual(t *testing.T) {
 			"equal to %v", sig1, sig2)
 	}
 }
+
+// A parsed signature must equal the same signature built from its scalars, and
+// ToDER must follow the scalars, keeping a high S that Serialize rewrites.
+func TestParsedSignatureHoldsOnlyScalars(t *testing.T) {
+	highS := new(big.Int).Sub(S256().N, big.NewInt(5))
+	built := &Signature{R: big.NewInt(7), S: highS}
+	der, err := built.ToDER()
+	require.NoError(t, err)
+
+	parsed, err := ParseSignature(der)
+	require.NoError(t, err)
+	require.Equal(t, built, parsed)
+
+	reencoded, err := parsed.ToDER()
+	require.NoError(t, err)
+	require.Equal(t, der, reencoded)
+	require.NotEqual(t, der, parsed.Serialize())
+
+	parsed.S = big.NewInt(5)
+	changed, err := parsed.ToDER()
+	require.NoError(t, err)
+	require.Equal(t, parsed.Serialize(), changed)
+}
