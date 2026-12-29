@@ -44,10 +44,13 @@ func SerializeAcquireCertificateArgs(args *wallet.AcquireCertificateArgs) ([]byt
 		// Revocation outpoint
 		w.WriteBytes(encodeOutpoint(args.RevocationOutpoint))
 
-		// Signature (hex)
+		// Signature (hex). ToDER keeps a valid high S.
 		var sigBytes []byte
 		if args.Signature != nil {
-			sigBytes = args.Signature.Serialize()
+			var err error
+			if sigBytes, err = args.Signature.ToDER(); err != nil {
+				return nil, fmt.Errorf("error encoding signature: %w", err)
+			}
 		}
 		w.WriteIntBytes(sigBytes)
 
