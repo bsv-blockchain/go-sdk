@@ -1,7 +1,9 @@
 package wallet_test
 
 import (
+	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -251,5 +253,53 @@ func TestIdentityCertificateUnmarshalFieldErrors(t *testing.T) {
 		err := json.Unmarshal([]byte(`{"decryptedFields":123}`), &ic)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "decryptedFields")
+	})
+}
+
+// A certificate's valid high-S signature must keep its DER bytes through JSON.
+func TestCertificateJSONKeepsHighSSignature(t *testing.T) {
+	t.Parallel()
+	privKey, err := ec.NewPrivateKey()
+	require.NoError(t, err)
+	sig, err := privKey.Sign(make([]byte, 32))
+	require.NoError(t, err)
+	highS := &ec.Signature{R: sig.R, S: new(big.Int).Sub(ec.S256().N, sig.S)}
+	der, err := highS.ToDER()
+	require.NoError(t, err)
+	require.NotEqual(t, der, highS.Serialize())
+
+	ct, err := wallet.CertificateTypeFromString("testcert")
+	require.NoError(t, err)
+
+	t.Run("Certificate", func(t *testing.T) {
+		t.Parallel()
+		data, err := json.Marshal(wallet.Certificate{
+			Type:      ct,
+			Subject:   privKey.PubKey(),
+			Certifier: privKey.PubKey(),
+			Signature: highS,
+		})
+		require.NoError(t, err)
+		require.Contains(t, string(data), hex.EncodeToString(der))
+
+		var decoded wallet.Certificate
+		require.NoError(t, json.Unmarshal(data, &decoded))
+		require.Equal(t, highS, decoded.Signature)
+	})
+
+	t.Run("AcquireCertificateArgs", func(t *testing.T) {
+		t.Parallel()
+		data, err := json.Marshal(wallet.AcquireCertificateArgs{
+			Type:                ct,
+			Certifier:           privKey.PubKey(),
+			AcquisitionProtocol: wallet.AcquisitionProtocolDirect,
+			Signature:           highS,
+		})
+		require.NoError(t, err)
+		require.Contains(t, string(data), hex.EncodeToString(der))
+
+		var decoded wallet.AcquireCertificateArgs
+		require.NoError(t, json.Unmarshal(data, &decoded))
+		require.Equal(t, highS, decoded.Signature)
 	})
 }
