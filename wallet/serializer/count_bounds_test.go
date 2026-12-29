@@ -139,7 +139,7 @@ func TestDeserializersRejectOversizedCounts(t *testing.T) {
 			call: func(t *testing.T, count uint64) error {
 				w := util.NewWriter()
 				w.WriteVarInt(count) // outpoint count, no outpoints follow
-				_, err := decodeOutpoints(w.Buf)
+				_, err := readOutpoints(util.NewReader(w.Buf))
 				return err
 			},
 		},

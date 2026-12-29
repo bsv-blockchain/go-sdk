@@ -130,11 +130,7 @@ func serializeCreateActionOptions(paramWriter *util.Writer, options *wallet.Crea
 	paramWriter.WriteOptionalBool(options.NoSend)
 
 	// noSendChange
-	noSendChangeData, err := encodeOutpoints(options.NoSendChange)
-	if err != nil {
-		return fmt.Errorf("error encoding noSendChange: %w", err)
-	}
-	paramWriter.WriteOptionalBytes(noSendChangeData)
+	writeOutpoints(paramWriter, options.NoSendChange)
 
 	// sendWith
 	if err := paramWriter.WriteTxidSlice(options.SendWith); err != nil {

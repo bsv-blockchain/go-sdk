@@ -95,25 +95,24 @@ func TestDecodeKeyRelatedParamsErrors(t *testing.T) {
 	})
 }
 
-func TestDecodeOutpointsCases(t *testing.T) {
+func TestReadOutpointsCases(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty data returns nil", func(t *testing.T) {
-		got, err := decodeOutpoints(nil)
-		require.NoError(t, err)
-		assert.Nil(t, got)
+	t.Run("empty data", func(t *testing.T) {
+		_, err := readOutpoints(util.NewReader(nil))
+		require.Error(t, err)
 	})
 
 	t.Run("negative-one count returns nil", func(t *testing.T) {
 		w := util.NewWriter()
 		w.WriteVarInt(util.NegativeOne)
-		got, err := decodeOutpoints(w.Buf)
+		got, err := readOutpoints(util.NewReader(w.Buf))
 		require.NoError(t, err)
 		assert.Nil(t, got)
 	})
 
 	t.Run("truncated count", func(t *testing.T) {
-		_, err := decodeOutpoints([]byte{0xFF})
+		_, err := readOutpoints(util.NewReader([]byte{0xFF}))
 		require.Error(t, err)
 	})
 
@@ -121,7 +120,7 @@ func TestDecodeOutpointsCases(t *testing.T) {
 		w := util.NewWriter()
 		w.WriteVarInt(1)
 		w.WriteBytes([]byte{0x01, 0x02}) // fewer than 32 bytes
-		_, err := decodeOutpoints(w.Buf)
+		_, err := readOutpoints(util.NewReader(w.Buf))
 		require.Error(t, err)
 	})
 
@@ -130,7 +129,7 @@ func TestDecodeOutpointsCases(t *testing.T) {
 		w.WriteVarInt(1)
 		w.WriteBytes(make([]byte, 32)) // valid txid length
 		w.WriteByteValue(0xFF)         // varint prefix demanding more bytes
-		_, err := decodeOutpoints(w.Buf)
+		_, err := readOutpoints(util.NewReader(w.Buf))
 		require.Error(t, err)
 	})
 }
