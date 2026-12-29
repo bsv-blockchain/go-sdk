@@ -21,6 +21,8 @@ func TestHTTPRequestPayloadSuccessfulSerializationAndDeserialization(t *testing.
 	tests := map[string]struct {
 		requestID []byte
 		request   *http.Request
+		// expectedBody is the body of the deserialized request when it differs from the original request's body
+		expectedBody []byte
 	}{
 		"GET from root path": {
 			requestID: bytes.Repeat([]byte{1}, 32),
@@ -66,6 +68,8 @@ func TestHTTPRequestPayloadSuccessfulSerializationAndDeserialization(t *testing.
 				req.Header.Set("Content-Type", "application/json")
 				return req
 			}(),
+			// the empty body is signed as {}, so the request built from the payload carries {}
+			expectedBody: []byte("{}"),
 		},
 		"POST request with non-JSON body": {
 			requestID: bytes.Repeat([]byte{6}, 32),
@@ -118,6 +122,9 @@ func TestHTTPRequestPayloadSuccessfulSerializationAndDeserialization(t *testing.
 			if tc.request.Body != nil {
 				originalBody, err = io.ReadAll(tc.request.Body)
 				require.NoError(t, err, "failed to read expected body")
+			}
+			if tc.expectedBody != nil {
+				originalBody = tc.expectedBody
 			}
 
 			var deserializedBody []byte
