@@ -144,7 +144,8 @@ func TestDeserializersRejectOversizedCounts(t *testing.T) {
 			},
 		},
 		{
-			name: "sendWith result count",
+			name:     "sendWith result count",
+			optional: true,
 			call: func(t *testing.T, count uint64) error {
 				w := util.NewWriter()
 				w.WriteVarInt(count) // result count, no results follow

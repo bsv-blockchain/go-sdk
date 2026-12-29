@@ -19,7 +19,7 @@ const (
 
 func writeTxidSliceWithStatus(w *util.Writer, results []wallet.SendWithResult) error {
 	if results == nil {
-		w.WriteVarInt(0)
+		w.WriteNegativeOne()
 		return nil
 	}
 	w.WriteVarInt(uint64(len(results)))
@@ -47,7 +47,7 @@ func readTxidSliceWithStatus(r *util.Reader) ([]wallet.SendWithResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if count == 0 {
+	if util.IsNegativeOne(count) {
 		return nil, nil
 	}
 

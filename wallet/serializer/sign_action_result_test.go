@@ -114,8 +114,8 @@ func TestDeserializeSignActionResult(t *testing.T) {
 				w := util.NewWriter()
 				w.WriteByteValue(1) // txid present
 				w.WriteBytes(txidBytes)
-				w.WriteByteValue(0) // tx not present
-				w.WriteVarInt(0)    // no sendWith results
+				w.WriteByteValue(0)  // tx not present
+				w.WriteNegativeOne() // sendWithResults (absent)
 				return w.Buf
 			}(),
 			want: &wallet.SignActionResult{
