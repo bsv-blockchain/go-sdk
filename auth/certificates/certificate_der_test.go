@@ -31,7 +31,9 @@ func TestCertificateHighSSignatureBytesPreserved(t *testing.T) {
 	reparsed, err := ec.ParseSignature(highDER)
 	require.NoError(t, err)
 	require.Equal(t, 0, reparsed.S.Cmp(highS.S), "ParseSignature must keep the high-S scalar")
-	require.Equal(t, highDER, reparsed.RawDER())
+	reencoded, err := reparsed.ToDER()
+	require.NoError(t, err)
+	require.Equal(t, highDER, reencoded)
 	require.NotEqual(t, highDER, reparsed.Serialize(), "Serialize still normalizes high S")
 
 	cert.Signature = highDER
@@ -60,6 +62,27 @@ func TestCertificateHighSSignatureBytesPreserved(t *testing.T) {
 	roundTrip, err := restored.ToBinary(true)
 	require.NoError(t, err)
 	require.Equal(t, binary, roundTrip)
+}
+
+// ParseSignature ignores bytes after the signature; they must not be carried
+// into a converted or serialized certificate.
+func TestCertificateSignatureTrailingBytesDropped(t *testing.T) {
+	cert := buildSignedCert(t)
+	der := append([]byte(nil), cert.Signature...)
+	want, err := cert.ToBinary(true)
+	require.NoError(t, err)
+
+	cert.Signature = append(append([]byte(nil), der...), 0xde, 0xad)
+
+	walletCert, err := cert.ToWalletCertificate()
+	require.NoError(t, err)
+	converted, err := FromWalletCertificate(walletCert)
+	require.NoError(t, err)
+	require.Equal(t, der, []byte(converted.Signature))
+
+	binary, err := cert.ToBinary(true)
+	require.NoError(t, err)
+	require.Equal(t, want, binary)
 }
 
 func TestCertificateMalformedBERSignatureRejected(t *testing.T) {

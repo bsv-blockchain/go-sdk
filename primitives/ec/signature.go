@@ -18,10 +18,6 @@ import (
 type Signature struct {
 	R *big.Int
 	S *big.Int
-
-	// rawDER holds the encoding ParseSignature accepted, so certificate
-	// serialization can retain those bytes instead of rewriting high S.
-	rawDER []byte
 }
 
 // Errors returned by canonicalPadding.
@@ -38,15 +34,11 @@ var (
 // instead of silently truncating them.
 var ErrMessageTooLarge = errors.New("message is too large: must be hashed before signing")
 
-// signatureASN1 is the exported-field view encoding/asn1 requires. Signature
-// keeps parsed DER in an unexported field, which asn1 refuses to marshal.
-type signatureASN1 struct {
-	R *big.Int
-	S *big.Int
-}
-
+// ToDER returns the DER encoding of R and S as they are. Unlike Serialize, it
+// does not replace a high S with its low-S counterpart, so a signature parsed
+// from DER is written back with the same bytes.
 func (sig *Signature) ToDER() ([]byte, error) {
-	return asn1.Marshal(signatureASN1{R: sig.R, S: sig.S})
+	return asn1.Marshal(*sig)
 }
 
 // Verify checks the validity of an ECDSA signature.
@@ -56,12 +48,12 @@ func Verify(msg []byte, sig *Signature, pubKey *e.PublicKey) bool {
 
 // FromDER decodes a DER encoded signature.
 func FromDER(data []byte) (*Signature, error) {
-	var parsed signatureASN1
-	_, err := asn1.Unmarshal(data, &parsed)
+	var sig Signature
+	_, err := asn1.Unmarshal(data, &sig)
 	if err != nil {
 		return nil, err
 	}
-	return &Signature{R: parsed.R, S: parsed.S}, nil
+	return &sig, nil
 }
 
 func fromHex(hexStr string) *big.Int {
@@ -110,20 +102,6 @@ func (sig *Signature) Serialize() []byte {
 	b[offset+1] = byte(len(sb)) //nolint:gosec // G115 -- DER-encoded integer length is bounded well within a byte
 	copy(b[offset+2:], sb)
 	return b
-}
-
-// RawDER returns the signature encoding that should be retained when a parsed
-// signature is written back out. Parsed signatures keep the bytes accepted by
-// ParseSignature, including a valid high-S encoding. Signatures constructed
-// from scalars fall back to Serialize, which still emits canonical low-S DER.
-func (sig *Signature) RawDER() []byte {
-	if sig == nil {
-		return nil
-	}
-	if len(sig.rawDER) > 0 {
-		return bytes.Clone(sig.rawDER)
-	}
-	return sig.Serialize()
 }
 
 // Verify verifies the signature of hash using the public key. It uses an
@@ -200,7 +178,6 @@ func (sig *Signature) IsEqual(otherSig *Signature) bool {
 const MinSigLen = 8
 
 func parseSig(sigStr []byte, der bool) (*Signature, error) {
-	original := sigStr
 	// Originally this code used encoding/asn1 in order to parse the
 	// signature, but a number of problems were found with this approach.
 	// Despite the fact that signatures are stored as DER, the difference
@@ -314,7 +291,6 @@ func parseSig(sigStr []byte, der bool) (*Signature, error) {
 		return nil, errors.New("signature S is >= curve.N")
 	}
 
-	signature.rawDER = bytes.Clone(original)
 	return signature, nil
 }
 

@@ -321,7 +321,10 @@ func FromWalletCertificate(walletCert *wallet.Certificate) (*Certificate, error)
 
 	var signature []byte
 	if walletCert.Signature != nil {
-		signature = walletCert.Signature.RawDER()
+		var err error
+		if signature, err = walletCert.Signature.ToDER(); err != nil {
+			return nil, fmt.Errorf("failed to encode signature: %w", err)
+		}
 	}
 
 	return &Certificate{
