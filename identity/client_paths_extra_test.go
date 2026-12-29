@@ -2,6 +2,8 @@ package identity
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/script"
+	"github.com/bsv-blockchain/go-sdk/transaction/template/pushdrop"
 	tu "github.com/bsv-blockchain/go-sdk/util/test_util"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/bsv-blockchain/go-sdk/wallet/testcertificates"
@@ -141,4 +144,39 @@ func TestPubliclyRevealAttributesVerifyFailure(t *testing.T) {
 
 	_, _, err = client.PubliclyRevealAttributes(context.Background(), cert, fields)
 	require.Error(t, err)
+}
+
+// TestPubliclyRevealAttributesKeepsHighSSignature checks that the published
+// certificate carries the original DER bytes of a valid high-S signature.
+func TestPubliclyRevealAttributesKeepsHighSSignature(t *testing.T) {
+	subjectWallet, cert, fields := issueRealCert(t)
+	cert.Signature = &ec.Signature{
+		R: cert.Signature.R,
+		S: new(big.Int).Sub(ec.S256().N, cert.Signature.S),
+	}
+	der, err := cert.Signature.ToDER()
+	require.NoError(t, err)
+	require.NotEqual(t, der, cert.Signature.Serialize())
+
+	var lockingScript []byte
+	subjectWallet.OnCreateAction().Expect(func(_ context.Context, args wallet.CreateActionArgs, _ string) {
+		require.Len(t, args.Outputs, 1)
+		lockingScript = args.Outputs[0].LockingScript
+	}).ReturnSuccess(&wallet.CreateActionResult{Tx: nil})
+
+	client, err := NewClient(subjectWallet, nil, "")
+	require.NoError(t, err)
+
+	_, _, err = client.PubliclyRevealAttributes(context.Background(), cert, fields)
+	require.ErrorContains(t, err, "public reveal failed")
+
+	data := pushdrop.Decode(script.NewFromBytes(lockingScript))
+	require.NotNil(t, data)
+	require.NotEmpty(t, data.Fields)
+
+	var published struct {
+		Signature string `json:"signature"`
+	}
+	require.NoError(t, json.Unmarshal(data.Fields[0], &published))
+	require.Equal(t, hex.EncodeToString(der), published.Signature)
 }
