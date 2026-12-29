@@ -68,12 +68,12 @@ func TestWireOutpointIndexAboveUint32IsRefused(t *testing.T) {
 		require.Nil(t, op)
 	})
 
-	t.Run("decodeOutpoints", func(t *testing.T) {
+	t.Run("readOutpoints", func(t *testing.T) {
 		w := util.NewWriter()
 		w.WriteVarInt(1)
 		w.WriteBytes(txid)
 		w.WriteVarInt(beyondUint32 + 1) // would read as index 1
-		ops, err := decodeOutpoints(w.Buf)
+		ops, err := readOutpoints(util.NewReader(w.Buf))
 		require.Error(t, err)
 		require.Nil(t, ops)
 	})

@@ -20,11 +20,7 @@ func SerializeCreateActionResult(result *wallet.CreateActionResult) ([]byte, err
 	resultWriter.WriteOptionalBytes(result.Tx, util.BytesOptionWithFlag, util.BytesOptionZeroIfEmpty)
 
 	// Write noSendChange
-	noSendChangeData, err := encodeOutpoints(result.NoSendChange)
-	if err != nil {
-		return nil, fmt.Errorf("error encoding noSendChange: %w", err)
-	}
-	resultWriter.WriteOptionalBytes(noSendChangeData)
+	writeOutpoints(resultWriter, result.NoSendChange)
 
 	// Write sendWithResults
 	if err := writeTxidSliceWithStatus(resultWriter, result.SendWithResults); err != nil {
@@ -68,8 +64,7 @@ func DeserializeCreateActionResult(data []byte) (*wallet.CreateActionResult, err
 	}
 
 	// Parse noSendChange
-	noSendChangeData := resultReader.ReadOptionalBytes()
-	noSendChange, err := decodeOutpoints(noSendChangeData)
+	noSendChange, err := readOutpoints(&resultReader.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("error decoding noSendChange: %w", err)
 	}

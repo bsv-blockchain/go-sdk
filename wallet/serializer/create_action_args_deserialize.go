@@ -165,8 +165,10 @@ func deserializeCreateActionOptions(messageReader *util.ReaderHoldError) (*walle
 	options.NoSend = messageReader.ReadOptionalBool()
 
 	// Read noSendChange
-	noSendChangeData := messageReader.ReadOptionalBytes()
-	noSendChange, err := decodeOutpoints(noSendChangeData)
+	if messageReader.Err != nil {
+		return nil, fmt.Errorf("error reading options: %w", messageReader.Err)
+	}
+	noSendChange, err := readOutpoints(&messageReader.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("error decoding noSendChange: %w", err)
 	}

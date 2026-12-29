@@ -27,27 +27,22 @@ func encodeOutpoint(outpoint *transaction.Outpoint) []byte {
 // Outpoint represents a transaction output reference (txid + output index)
 type Outpoint string
 
-// encodeOutpoints serializes a slice of outpoints
-func encodeOutpoints(outpoints []transaction.Outpoint) ([]byte, error) { //nolint:unparam // result 1 (error) is always nil here, but call sites outside this file rely on the error-returning signature
+// writeOutpoints writes the number of outpoints as a varint, followed by the
+// outpoints. A nil slice is written as a count of -1.
+func writeOutpoints(w *util.Writer, outpoints []transaction.Outpoint) {
 	if outpoints == nil {
-		return nil, nil
+		w.WriteNegativeOne()
+		return
 	}
 
-	w := util.NewWriter()
 	w.WriteVarInt(uint64(len(outpoints)))
 	for _, outpoint := range outpoints {
 		w.WriteBytes(encodeOutpoint(&outpoint))
 	}
-	return w.Buf, nil
 }
 
-// decodeOutpoints deserializes a slice of outpoints
-func decodeOutpoints(data []byte) ([]transaction.Outpoint, error) {
-	if len(data) == 0 {
-		return nil, nil
-	}
-
-	r := util.NewReader(data)
+// readOutpoints reads a slice of outpoints written by writeOutpoints
+func readOutpoints(r *util.Reader) ([]transaction.Outpoint, error) {
 	count, err := r.ReadVarIntCount()
 	if err != nil {
 		return nil, err
@@ -58,22 +53,11 @@ func decodeOutpoints(data []byte) ([]transaction.Outpoint, error) {
 
 	outpoints := make([]transaction.Outpoint, 0)
 	for i := uint64(0); i < count; i++ {
-		txBytes, err := r.ReadBytesReverse(chainhash.HashSize)
+		outpoint, err := decodeOutpoint(r)
 		if err != nil {
 			return nil, err
 		}
-		tx, err := chainhash.NewHash(txBytes)
-		if err != nil {
-			return nil, fmt.Errorf("invalid txid bytes: %w", err)
-		}
-		outputIndex, err := r.ReadVarInt32()
-		if err != nil {
-			return nil, fmt.Errorf("failed to read output index: %w", err)
-		}
-		outpoints = append(outpoints, transaction.Outpoint{
-			Txid:  *tx,
-			Index: outputIndex,
-		})
+		outpoints = append(outpoints, *outpoint)
 	}
 	return outpoints, nil
 }
