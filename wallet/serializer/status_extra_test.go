@@ -1,6 +1,7 @@
 package serializer
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,13 +25,14 @@ func TestWriteReadTxidSliceWithStatusRoundTrip(t *testing.T) {
 
 	tests := map[string]struct {
 		results []wallet.SendWithResult
-		want    []wallet.SendWithResult // nil when the slice is empty (both encode as count 0)
+		wire    []byte // start of the encoding
 	}{
-		"nil slice":   {results: nil, want: nil},
-		"empty slice": {results: []wallet.SendWithResult{}, want: nil},
+		// BRC-100 writes an absent list as a count of -1
+		"nil slice":   {results: nil, wire: bytes.Repeat([]byte{0xFF}, 9)},
+		"empty slice": {results: []wallet.SendWithResult{}, wire: []byte{0x00}},
 		"single unproven": {
 			results: []wallet.SendWithResult{{Txid: txidStatusFixture(0x01), Status: wallet.ActionResultStatusUnproven}},
-			want:    []wallet.SendWithResult{{Txid: txidStatusFixture(0x01), Status: wallet.ActionResultStatusUnproven}},
+			wire:    []byte{0x01, 0x01},
 		},
 		"all statuses": {
 			results: []wallet.SendWithResult{
@@ -38,11 +40,7 @@ func TestWriteReadTxidSliceWithStatusRoundTrip(t *testing.T) {
 				{Txid: txidStatusFixture(0x02), Status: wallet.ActionResultStatusSending},
 				{Txid: txidStatusFixture(0x03), Status: wallet.ActionResultStatusFailed},
 			},
-			want: []wallet.SendWithResult{
-				{Txid: txidStatusFixture(0x01), Status: wallet.ActionResultStatusUnproven},
-				{Txid: txidStatusFixture(0x02), Status: wallet.ActionResultStatusSending},
-				{Txid: txidStatusFixture(0x03), Status: wallet.ActionResultStatusFailed},
-			},
+			wire: []byte{0x03, 0x01},
 		},
 	}
 
@@ -50,11 +48,12 @@ func TestWriteReadTxidSliceWithStatusRoundTrip(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := util.NewWriter()
 			require.NoError(t, writeTxidSliceWithStatus(w, tc.results))
+			require.True(t, bytes.HasPrefix(w.Buf, tc.wire), "%x", w.Buf)
 
 			r := util.NewReader(w.Buf)
 			got, err := readTxidSliceWithStatus(r)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.results, got)
 		})
 	}
 }
